@@ -1091,6 +1091,7 @@ function createPluginRuntime(pluginSource, options, logger, challengeAdapter) {
   const httpEvents = [];
   const cookieJar = [];
   const livePlugin = pluginSource.config.type === "live";
+  let activeInvocation = null;
 
   function pushHTTPEvent(event) {
     httpEvents.push(event);
@@ -1107,6 +1108,9 @@ function createPluginRuntime(pluginSource, options, logger, challengeAdapter) {
     }
 
     const method = String(methodOverride || request.method || "GET").toUpperCase();
+    const requestTimeoutMs = activeInvocation
+      ? activeInvocation.requestTimeoutMs
+      : options.requestTimeoutMs;
     const headers = Object.assign({}, request.headers || {});
     if (!headers["User-Agent"] && !headers["user-agent"]) {
       headers["User-Agent"] = DEFAULT_UA;
@@ -1146,7 +1150,7 @@ function createPluginRuntime(pluginSource, options, logger, challengeAdapter) {
           method,
           headers,
           body: fetchOptions.body == null ? null : fetchOptions.body,
-          timeoutMs: options.requestTimeoutMs,
+          timeoutMs: requestTimeoutMs,
         });
         const responseHeaders = response.headers || {};
         const body = method === "HEAD" ? "" : String(response.body || "");
@@ -1166,7 +1170,7 @@ function createPluginRuntime(pluginSource, options, logger, challengeAdapter) {
       if (options.pluginHTTPDispatcher) {
         fetchOptions.dispatcher = options.pluginHTTPDispatcher;
       }
-      const response = await fetchWithTimeout(url, fetchOptions, options.requestTimeoutMs);
+      const response = await fetchWithTimeout(url, fetchOptions, requestTimeoutMs);
       const responseHeaders = headersToObject(response.headers);
       let body = method === "HEAD" ? "" : await response.text();
       let status = response.status;
@@ -1308,8 +1312,17 @@ function createPluginRuntime(pluginSource, options, logger, challengeAdapter) {
   return {
     context,
     requestHTTP: (request) => doHTTP(request, null),
-    invoke: (fnName, args, expected, timeoutMs) =>
-      adapter.invoke(context, fnName, args, expected, timeoutMs),
+    invoke: async (fnName, args, expected, timeoutMs, stageConfig) => {
+      const invocation = {
+        requestTimeoutMs: operationRequestTimeoutMs(stageConfig, options.requestTimeoutMs),
+      };
+      activeInvocation = invocation;
+      try {
+        return await adapter.invoke(context, fnName, args, expected, timeoutMs);
+      } finally {
+        if (activeInvocation === invocation) activeInvocation = null;
+      }
+    },
     getHTTPEvents: () => httpEvents.slice(),
     getHTTPEventsSince: (index) => httpEvents.slice(index || 0),
     getChallengeStatus: () => challengeAdapter
@@ -1320,6 +1333,11 @@ function createPluginRuntime(pluginSource, options, logger, challengeAdapter) {
       process.off("uncaughtException", onUncaughtException);
     },
   };
+}
+
+function operationRequestTimeoutMs(stageConfig, fallbackMs) {
+  const sec = Number(stageConfig && stageConfig.timeout);
+  return Number.isFinite(sec) && sec > 0 ? Math.floor(sec * 1000) : fallbackMs;
 }
 
 function stageTimeoutMs(stageConfig, fallbackMs) {
@@ -1691,7 +1709,7 @@ async function runLivePlugin(source, runtime, options, report, logger) {
     let resolved = false;
     try {
       const result = await runtime.invoke(source.config.player.javascript, [channel.id], "livePlayer",
-        stageTimeoutMs(source.config.player, options.invokeTimeoutMs));
+        stageTimeoutMs(source.config.player, options.invokeTimeoutMs), source.config.player);
       const playback = livePlaybackPayload(result.payload);
       resolved = true;
       item.probe = await probeLiveMedia(playback, options);
@@ -1946,7 +1964,8 @@ async function runSinglePlugin(pluginEntry, index, options, logger) {
         indexPage.javascript,
         [indexURL, source.apiURL],
         "medias",
-        indexTimeout
+        indexTimeout,
+        indexPage
       );
     } catch (error) {
       const message = error.message || String(error);
@@ -2007,7 +2026,8 @@ async function runSinglePlugin(pluginEntry, index, options, logger) {
             searchFunc,
             [searchURL, source.apiURL],
             "medias",
-            searchTimeout
+            searchTimeout,
+            searchConfig
           );
           const searchMedias = parseArrayPayload(searchResult.payload);
           logger.log(
@@ -2107,7 +2127,8 @@ async function runSinglePlugin(pluginEntry, index, options, logger) {
           source.config.episodes && source.config.episodes.javascript,
           [detailURL],
           "episodes",
-          episodesTimeout
+          episodesTimeout,
+          source.config.episodes
         );
       } catch (error) {
         const stageEvents = runtime.getHTTPEventsSince(episodesHTTPIndex);
@@ -2205,7 +2226,8 @@ async function runSinglePlugin(pluginEntry, index, options, logger) {
             source.config.player && source.config.player.javascript,
             [episodeURL],
             "player",
-            playerTimeout
+            playerTimeout,
+            source.config.player
           );
 
           const player = buildPlayerResult(playerCallback.callbackType, playerCallback.payload);

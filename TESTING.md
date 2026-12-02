@@ -74,6 +74,13 @@ HTTP session／managed adapter 執行，不再猜測未簽名的首頁或搜尋 
 誤報為 JSON 解析錯誤。報告仍保留失敗案例及 HTTP diagnostics 的 status 0／原始錯誤。
 修改此契約時執行 `node --test tools/smoke-http-transport.test.mjs`。
 
+列表、搜尋、分集及播放器 invocation 內的 HTTP 請求採用該階段宣告的 `timeout` 秒數，
+與 App 的 `JSHttp` 使用相同的宣告秒數，亦傳入 managed challenge adapter。
+此值不加入 JS callback 等待時間的寬限，也不取全域上限的較大值；較短宣告仍會逾時失敗。
+未宣告有效 `timeout` 的階段、bootstrap 與來源檔下載維持 `--request-timeout-ms`（預設 25000）。
+每次 invocation 結束或失敗後恢復預設，媒體 probe、strict-probe 與 managed challenge gate
+維持原有規則。修改此契約時執行 `node --test tools/smoke-operation-timeout.test.mjs`。
+
 播放器 probe 的 HEAD 傳輸失敗、但後續 GET 探測通過時，`probe.error` 必須為空字串，
 `method`／`status` 記錄實際通過的 GET，避免成功結果仍帶著舊 HEAD 錯誤。
 修改此結果契約時執行 `node --test tools/smoke-media-tls.test.mjs`；既有 HEAD／GET 順序、
