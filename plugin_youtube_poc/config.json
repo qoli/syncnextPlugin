@@ -1,0 +1,35 @@
+{
+  "name": "GundamInfo SEED 繁中 · YouTube PoC",
+  "description": "單集 1080p AVC／Premium AV1、日語 AAC、繁中外掛字幕與 Mac 端 Cookie 代理驗收。",
+  "host": "http://127.0.0.1:18771",
+  "files": [
+    "app.js"
+  ],
+  "pages": [
+    {
+      "key": "index",
+      "title": "SEED 繁中",
+      "url": "http://127.0.0.1:18771/api/catalog",
+      "javascript": "Medias"
+    }
+  ],
+  "episodes": {
+    "javascript": "Episodes"
+  },
+  "player": {
+    "javascript": "Player"
+  },
+  "search": {
+    "url": "http://127.0.0.1:18771/api/search?keyword=${keyword}",
+    "javascript": "Search"
+  },
+  "cache": {
+    "schema": 1,
+    "resources": {
+      "app.js": {
+        "sha256": "c1189aba4a8a482e307cc6f2862f34fc42901cd1b3e06298b0f9360ac52b0e77",
+        "bytes": 938
+      }
+    }
+  }
+}
