@@ -151,9 +151,18 @@ class Gateway:
             self.cookie_refresh_error = "youtube_cdp_unavailable"
             raise ProxyError(self.cookie_refresh_error, "無法啟動 CDP Cookie 更新，請確認 Mac 的 Node 與 Arc。") from error
         if result.returncode:
-            self.cookie_refresh_error = "youtube_cdp_unavailable"
+            try:
+                failure = json.loads(getattr(result, "stderr", "") or "{}").get("error")
+            except (ValueError, AttributeError):
+                failure = None
+            code, message = {
+                "youtube_tab_creation_failed": ("youtube_cdp_tab_creation_failed", "無法透過 Arc CDP 開啟 YouTube 分頁。"),
+                "youtube_tab_navigation_failed": ("youtube_cdp_navigation_failed", "Arc 的 YouTube 分頁載入失敗，請檢查分頁與網路。"),
+                "youtube_cookies_unavailable": ("youtube_cdp_login_required", "YouTube 分頁尚未提供 Cookie，請在 Arc 確認登入。"),
+            }.get(failure, ("youtube_cdp_unavailable", "無法從 Arc CDP 取得 Cookie，請確認 Arc CDP 是否可用。"))
+            self.cookie_refresh_error = code
             self.record({"event": "cookie_cdp_refresh_failed", "error": self.cookie_refresh_error})
-            raise ProxyError(self.cookie_refresh_error, "無法從 Arc CDP 取得 Cookie，請確認 Arc CDP 與已登入的 YouTube 分頁。")
+            raise ProxyError(self.cookie_refresh_error, message)
         identity = youtube_cookie_identity(destination)
         if identity is None:
             self.cookie_refresh_error = "youtube_cdp_login_required"
@@ -167,8 +176,9 @@ class Gateway:
         self.cookies_invalid = False
         self.cookie_refresh_error = None
         self.cookie_refreshes += 1
+        imported = json.loads(getattr(result, "stdout", "") or "{}")
         self.record({"event": "cookie_cdp_refreshed", "generation": self.cookie_refreshes,
-                     "cookieCount": self.cookie_count})
+                     "cookieCount": self.cookie_count, "tabCreated": imported.get("tabCreated") is True})
 
     def extract(self, url, directory, flat=False, profile=None):
         directory.mkdir(parents=True, exist_ok=True)

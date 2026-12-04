@@ -9,7 +9,7 @@ GundamInfo 播放列表、分集與 Mac 區網代理。只做 manifest 包裝：
 Mac 需要 Python 3.11+、Node 22+ 與 Deno。使用 Homebrew 可執行 `brew install python node deno`。
 
 1. 在 `tools/youtube-proxy/` 執行 **Setup.command**，建立私有環境與鎖定的 yt-dlp。
-2. 在既有 Arc 的 YouTube 分頁登入，保持 CDP `http://localhost:9222` 可用。缺少 Cookie 時代理會自動取得；不再需要手動匯入。只讀取有效、未分區的 YouTube Cookie，不讀取其他網站。**Import Cookies.command** 仍可供手動匯出診斷。
+2. 在既有 Arc 登入 YouTube，保持 CDP `http://localhost:9222` 可用。缺少或失效的 Cookie 會自動取得；沒有 YouTube 分頁時，代理會透過同一 CDP 新增一個，載入完成後讀取 Cookie，後續更新重用該分頁。無須一直保留原本的 YouTube 分頁；未登入時仍需自行登入。只讀取有效、未分區的 YouTube Cookie，不讀取其他網站。**Import Cookies.command** 仍可供手動匯出診斷。
 3. 執行 **Start.command**，等 `ready`。多網卡或換連接埠可用 `./Start.command --bind <Mac區網IP> --port 18771`。
 4. Syncnext：**設定 → 插件開發者 → 顯示插件開發入口**；主畫面進入 **插件開發**，貼上 `http://<MacIP>:<port>/plugin_youtube/config.json`，選 **重新載入 → 正常模式**。AVC HLS 沿用既有交接；Premium MPD 的外掛 VTT 需要支援 `subtitle` 欄位的 App，不能推定既有 App Store 版本已支援。
 
@@ -53,7 +53,7 @@ AVC HLS 的字幕由 AVPlayer 選擇。App 的插幀畫面原本會遮住該字�
 
 導向恢復記錄 `media_range_fallback_started`／`succeeded`／`failed`、每一跳的 HTTP 狀態與主機名稱；選播重取另記 `media_resolve_retry` 與 `media_resolve_recovery_succeeded`／`failed`。日誌不包含簽名查詢參數或授權標頭。
 
-Cookie、上游簽名網址與私人 extractor 日誌保留在 Mac，不出現在插件交接或測試包。區網 HTTP 沒有配對與 TLS，可連到代理的裝置能使用已解析的串流。解析及媒體連線使用 IPv4；不修改 Clash 或系統路由。遇到 `youtube_cookies_invalid`，或 yt-dlp 清掉登入 Cookie 時，自動透過 CDP 更新並重跑原請求；畫質、client 與 URL 不變。Cookie 更新與解析共用鎖，避免其他請求使用失效副本。每組已被拒絕的 Cookie 不重用；CDP 不可用、沒有登入、或回傳同一組失效 Cookie 時明確失敗，不匿名繼續。CDN 403、地區或格式限制不觸發 Cookie 重試，也不換 client 或改畫質。
+Cookie、上游簽名網址與私人 extractor 日誌保留在 Mac，不出現在插件交接或測試包。區網 HTTP 沒有配對與 TLS，可連到代理的裝置能使用已解析的串流。解析及媒體連線使用 IPv4；不修改 Clash 或系統路由。遇到 `youtube_cookies_invalid`，或 yt-dlp 清掉登入 Cookie 時，自動透過 CDP 更新並重跑原請求；畫質、client 與 URL 不變。Cookie 更新與解析共用鎖，避免其他請求使用失效副本。缺少 YouTube 分頁時只新增一個並等待載入，不關閉或導覽其他分頁；`cookie_cdp_refreshed.tabCreated` 記錄是否新增。每組已被拒絕的 Cookie 不重用；CDP 不可用、開分頁失敗、頁面載入失敗、沒有登入或回傳同一組失效 Cookie 時明確失敗，不匿名繼續。CDN 403、地區或格式限制不觸發 Cookie 重試，也不換 client 或改畫質。
 
 ## 已知問題
 
@@ -73,7 +73,7 @@ node plugin_youtube/node_test_youtube.js
 python3 tools/youtube-proxy/build_bundle.py --output /tmp/Syncnext-YouTube.zip
 ```
 
-Cookie 測試覆蓋真實失效路徑的狀態：CDP 更新後重跑同一命令、CDP 中斷／未登入／同一失效 Cookie、登入標記被清除、併發請求及非 Cookie 錯誤不重試。
+Cookie 測試覆蓋真實失效路徑的狀態：重用既有分頁、缺少分頁時以 CDP 新增並等載入後讀取 Cookie、更新後重跑同一命令、開分頁／導覽失敗、CDP 中斷／未登入／同一失效 Cookie、登入標記被清除、併發請求及非 Cookie 錯誤不重試。
 
 媒體恢復測試以實際 HTTP fixture 驗證多跳導向、終點重用、跨 origin 標頭、循環與缺少 Location、錯誤 Range、HTTPS 降級，以及直接 403 不重試；另驗證同影片／畫質只重取一次、格式變更拒絕與耗盡時保留原因。
 

@@ -128,6 +128,40 @@ class CookieRecoveryTests(unittest.TestCase):
         self.assertEqual(len(self.extract_commands), 1)
         self.assertEqual(len(self.cdp_commands), 2)
 
+    def test_cdp_failure_preserves_tab_and_login_causes(self):
+        for cause, code in (("youtube_tab_creation_failed", "youtube_cdp_tab_creation_failed"),
+                            ("youtube_tab_navigation_failed", "youtube_cdp_navigation_failed"),
+                            ("youtube_cookies_unavailable", "youtube_cdp_login_required")):
+            with self.subTest(cause=cause):
+                with patch("gateway.subprocess.run", return_value=SimpleNamespace(
+                        returncode=1, stderr=json.dumps({"error": cause}))):
+                    with self.assertRaises(ProxyError) as caught:
+                        self.gateway.refresh_cookies()
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(self.gateway.cookie_refresh_error, code)
+                self.assertTrue(self.gateway.cookies_invalid)
+
+    def test_cdp_unknown_output_does_not_expose_private_details(self):
+        with patch("gateway.subprocess.run", return_value=SimpleNamespace(
+                returncode=1, stderr="untrusted Cookie and signed URL details")):
+            with self.assertRaises(ProxyError) as caught:
+                self.gateway.refresh_cookies()
+        self.assertEqual(caught.exception.code, "youtube_cdp_unavailable")
+        self.assertNotIn("untrusted", (self.root / "events.jsonl").read_text())
+        self.assertNotIn("untrusted", caught.exception.message)
+
+    def test_automatic_tab_creation_is_recorded_without_credentials(self):
+        def run(command, **kwargs):
+            result = self.execute(command, **kwargs)
+            result.stdout = json.dumps({"tabCreated": True})
+            return result
+        with patch("gateway.subprocess.run", side_effect=run):
+            self.gateway.refresh_cookies()
+        events = [json.loads(line) for line in (self.root / "events.jsonl").read_text().splitlines()]
+        self.assertTrue(events[-1]["tabCreated"])
+        self.assertEqual(self.gateway.cookie_refreshes, 1)
+        self.assertNotIn("fixture-session-", (self.root / "events.jsonl").read_text())
+
     def test_unchanged_cdp_snapshot_is_not_retried(self):
         def run(command, **kwargs):
             if command[0] == "fixture-node":
