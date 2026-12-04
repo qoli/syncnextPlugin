@@ -28,15 +28,15 @@
     "javascript": "Player"
   },
   "search": {
-    "url": "https://m3u8.girigirilove.com/api.php/provide/vod/?ac=detail&wd=${keyword}",
+    "url": "https://m3u8.girigirilove.com/api.php/Vod/get_list?offset=0&limit=24&vod_name=${keyword}",
     "javascript": "Search"
   },
   "cache": {
     "schema": 1,
     "resources": {
       "app.js": {
-        "sha256": "0cfd377b0cb2f185acc73c96ef69a54548e0aff98938081dac4efc355edf080a",
-        "bytes": 7149
+        "sha256": "14c31a311997770cd9b32815e26ddb7049cbbc4d6c7e52375d254a3201668606",
+        "bytes": 7540
       },
       "txml.js": {
         "sha256": "4fd98eec002e954a0c559750bd307fe9e3e1c97a82904cc9bcdeecc35a2715af",

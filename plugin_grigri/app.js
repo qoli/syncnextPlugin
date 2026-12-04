@@ -13,9 +13,10 @@ var DEFAULT_HEADERS = {
 
 var SEARCH_API_HOST = "https://m3u8.girigirilove.com";
 var SEARCH_API_HEADERS = {
-  "User-Agent": "Girigiri/1.0 (https://github.com/MareDevi/girigiri)",
-  Referer: HOST + "/",
-  Accept: "application/json, text/plain, */*",
+  "User-Agent": DEFAULT_HEADERS["User-Agent"],
+  Referer: "https://ani.girigirilove.com/",
+  Origin: "https://ani.girigirilove.com",
+  Accept: "application/json",
 };
 
 function buildMediaData(
@@ -226,11 +227,21 @@ function Search(inputURL, key) {
       try {
         json = JSON.parse(res.body);
       } catch (e) {
-        $next.toSearchMedias(JSON.stringify([]), key);
+        $next.emptyView("搜尋回應格式有誤，請稍後再試。");
         return;
       }
 
-      var items = Array.isArray(json.list) ? json.list : [];
+      if (
+        !json ||
+        (Number(json.code) !== 1 && Number(json.code) !== 200) ||
+        !json.info ||
+        !Array.isArray(json.info.rows)
+      ) {
+        $next.emptyView("搜尋回應格式有誤，請稍後再試。");
+        return;
+      }
+
+      var items = json.info.rows;
 
       for (var index = 0; index < items.length; index++) {
         var item = items[index];
@@ -252,20 +263,18 @@ function Search(inputURL, key) {
       $next.toSearchMedias(JSON.stringify(datas), key);
     },
     function () {
-      $next.toSearchMedias(JSON.stringify([]), key);
+      $next.emptyView("搜尋請求失敗，請稍後再試。");
     }
   );
 }
 
 function buildSearchAPIURL(inputURL) {
-  if (typeof inputURL !== "string") {
-    return SEARCH_API_HOST + "/api.php/provide/vod/";
-  }
-
-  return inputURL.replace(
-    /^https?:\/\/[^/]+(?=\/api\.php\/provide\/vod\/)/i,
-    SEARCH_API_HOST
-  );
+  // Preserve encoded keywords from both current and previously cached configs.
+  var keyword = typeof inputURL === "string"
+    ? inputURL.match(/[?&](?:vod_name|wd)=([^&#]*)/i)
+    : null;
+  return SEARCH_API_HOST + "/api.php/Vod/get_list?offset=0&limit=24&vod_name=" +
+    (keyword ? keyword[1] : "");
 }
 
 function stripHTML(value) {

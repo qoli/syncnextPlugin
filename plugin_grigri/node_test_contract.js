@@ -18,15 +18,18 @@ const mediaURL = 'https://media.example/video/playlist.m3u8';
 const encodedMediaURL = Buffer.from(encodeURIComponent(mediaURL)).toString('base64');
 const playerHTML = `<script>var player_aaaa={"url":"${encodedMediaURL}"}</script>`;
 const transportFailureURL = 'https://bg.girigirilove.com/playGV100-1-6/';
+const searchBase = 'https://m3u8.girigirilove.com/api.php/Vod/get_list?offset=0&limit=24&vod_name=';
 const searchJSON = JSON.stringify({
-  list: [
+  code: 1,
+  msg: '获取成功',
+  info: { total: 1, rows: [
     {
       vod_id: 100,
       vod_name: '搜尋動畫',
       vod_pic: 'https://img.example/search.webp',
       vod_remarks: '已完結',
     },
-  ],
+  ] },
 });
 const responses = {
   'https://bg.girigirilove.com/show/2--------1---/': listHTML,
@@ -38,7 +41,11 @@ const responses = {
     Buffer.from('%E0%A4%A').toString('base64') + '"}</script>',
   'https://bg.girigirilove.com/playGV100-1-5/': '<script>var player_aaaa={"url":"' +
     Buffer.from('not-a-media-url').toString('base64') + '"}</script>',
-  'https://m3u8.girigirilove.com/api.php/provide/vod/?ac=detail&wd=test': searchJSON,
+  [searchBase + 'test']: searchJSON,
+  [searchBase + 'closed']: 'closed',
+  [searchBase + 'malformed']: JSON.stringify({ code: 1, info: { rows: null } }),
+  [searchBase + 'unavailable']: JSON.stringify({ code: 0, msg: 'closed' }),
+  [searchBase + 'empty']: JSON.stringify({ code: 1, info: { total: 0, rows: [] } }),
 };
 const calls = [];
 const requests = [];
@@ -56,11 +63,11 @@ const sandbox = {
   $http: {
     fetch: function (request) {
       requests.push(request);
-      if (request.url === transportFailureURL) {
+      if (request.url === transportFailureURL || request.url === searchBase + 'transport-failure') {
         return Promise.reject(new Error('fixture transport failure with private request details'));
       }
       assert.ok(responses[request.url], 'Unexpected request: ' + request.url);
-      return Promise.resolve({ body: responses[request.url] || '' });
+      return Promise.resolve({ statusCode: 200, body: responses[request.url] || '' });
     },
   },
   $next: {
@@ -84,6 +91,11 @@ function settle() {
 (async function () {
   const config = JSON.parse(fs.readFileSync(__dirname + '/config.json', 'utf8'));
   assert.equal(config.host, 'https://bg.girigirilove.com');
+  assert.equal(config.search.url, searchBase + '${keyword}');
+  assert.equal(
+    sandbox.buildSearchAPIURL('https://m3u8.girigirilove.com/api.php/provide/vod/?ac=detail&wd=%E5%86%B0%E5%89%91'),
+    searchBase + '%E5%86%B0%E5%89%91'
+  );
   assert.ok(config.pages.every(function (page) {
     return page.url.startsWith(config.host + '/show/');
   }));
@@ -159,6 +171,26 @@ function settle() {
     return request.url.startsWith(config.host + '/') &&
       request.headers.Referer === config.host + '/';
   }));
+
+  const searchRequest = requests.find(function (request) { return request.url === searchBase + 'test'; });
+  assert.equal(searchRequest.headers.Referer, 'https://ani.girigirilove.com/');
+  assert.equal(searchRequest.headers.Origin, 'https://ani.girigirilove.com');
+  assert.equal(searchRequest.headers.Accept, 'application/json');
+
+  for (const keyword of ['closed', 'malformed', 'unavailable']) {
+    const first = calls.length;
+    sandbox.Search(searchBase + keyword, 'plugin-key');
+    await settle();
+    assert.deepEqual(calls.slice(first), [['empty', '搜尋回應格式有誤，請稍後再試。']]);
+  }
+  let searchFirst = calls.length;
+  sandbox.Search(searchBase + 'empty', 'plugin-key');
+  await settle();
+  assert.deepEqual(calls.slice(searchFirst), [['search', [], 'plugin-key']]);
+  searchFirst = calls.length;
+  sandbox.Search(searchBase + 'transport-failure', 'plugin-key');
+  await settle();
+  assert.deepEqual(calls.slice(searchFirst), [['empty', '搜尋請求失敗，請稍後再試。']]);
 
   console.log('plugin_grigri contract tests passed');
 })().catch(function (error) {
