@@ -147,28 +147,42 @@ function Episodes(inputURL) {
 
   $http.fetch(req).then(
     function (res) {
-      var content = tXml.getElementsByClassName(
-        res.body,
-        "anthology-list-play"
-      )[0];
-      //print(content.children.length);
-
-      for (var index = 0; index < content.children.length; index++) {
-        var element = content.children[index].children[0];
-        //print(element);
-
-        var href = element.attributes ? element.attributes.href : "";
-        var title = element.children.toString();
-
-        href = buildURL(href);
-
-        datas.push(buildEpisodeData(href, title, href));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        $next.emptyView("分集頁面回覆 HTTP " + res.statusCode + "，請稍後再試。");
+        return;
       }
 
-      $next.toEpisodes(JSON.stringify(datas));
+      try {
+        var content = tXml.getElementsByClassName(
+          res.body,
+          "anthology-list-play"
+        )[0];
+        if (!content || !Array.isArray(content.children) || !content.children.length) {
+          $next.emptyView("分集頁面未提供有效分集資料，請稍後再試。");
+          return;
+        }
+
+        for (var index = 0; index < content.children.length; index++) {
+          var element = content.children[index].children[0];
+          if (!element || !element.attributes ||
+              typeof element.attributes.href !== "string" ||
+              !element.attributes.href.trim() || !Array.isArray(element.children)) {
+            $next.emptyView("分集回應格式有誤，請稍後再試。");
+            return;
+          }
+
+          var href = buildURL(element.attributes.href);
+          var title = element.children.toString();
+          datas.push(buildEpisodeData(href, title, href));
+        }
+
+        $next.toEpisodes(JSON.stringify(datas));
+      } catch (error) {
+        $next.emptyView("分集回應格式有誤，請稍後再試。");
+      }
     },
     function () {
-      $next.toEpisodes(JSON.stringify([]));
+      $next.emptyView("分集頁面請求失敗，請稍後再試。");
     }
   );
 }
@@ -199,6 +213,10 @@ function Player(inputURL) {
 
   $http.fetch(req).then(
     function (res) {
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        $next.emptyView("播放頁面回覆 HTTP " + res.statusCode + "，請稍後再試。");
+        return;
+      }
       var url = parsePlayerURL(res.body);
       if (!url) {
         $next.emptyView("播放頁面未提供有效影片資料，請稍後再試。");

@@ -18,6 +18,12 @@ const mediaURL = 'https://media.example/video/playlist.m3u8';
 const encodedMediaURL = Buffer.from(encodeURIComponent(mediaURL)).toString('base64');
 const playerHTML = `<script>var player_aaaa={"url":"${encodedMediaURL}"}</script>`;
 const transportFailureURL = 'https://bg.girigirilove.com/playGV100-1-6/';
+const episodesTransportFailureURL = 'https://bg.girigirilove.com/GV100-transport-failure/';
+const episodesHTTPFailureURL = 'https://bg.girigirilove.com/GV502/';
+const episodesMissingListURL = 'https://bg.girigirilove.com/GV100-no-list/';
+const episodesEmptyListURL = 'https://bg.girigirilove.com/GV100-empty-list/';
+const episodesMalformedListURL = 'https://bg.girigirilove.com/GV100-malformed-list/';
+const playerHTTPFailureURL = 'https://bg.girigirilove.com/playGV502-1-1/';
 const searchBase = 'https://m3u8.girigirilove.com/api.php/Vod/get_list?offset=0&limit=24&vod_name=';
 const searchJSON = JSON.stringify({
   code: 1,
@@ -41,6 +47,11 @@ const responses = {
     Buffer.from('%E0%A4%A').toString('base64') + '"}</script>',
   'https://bg.girigirilove.com/playGV100-1-5/': '<script>var player_aaaa={"url":"' +
     Buffer.from('not-a-media-url').toString('base64') + '"}</script>',
+  [episodesHTTPFailureURL]: '<html><h1>502 Bad Gateway</h1></html>',
+  [episodesMissingListURL]: '<html><h1>暫時無法提供分集</h1></html>',
+  [episodesEmptyListURL]: '<ul class="anthology-list-play"></ul>',
+  [episodesMalformedListURL]: '<ul class="anthology-list-play"><li><span>01</span></li></ul>',
+  [playerHTTPFailureURL]: playerHTML,
   [searchBase + 'test']: searchJSON,
   [searchBase + 'closed']: 'closed',
   [searchBase + 'malformed']: JSON.stringify({ code: 1, info: { rows: null } }),
@@ -63,11 +74,15 @@ const sandbox = {
   $http: {
     fetch: function (request) {
       requests.push(request);
-      if (request.url === transportFailureURL || request.url === searchBase + 'transport-failure') {
+      if (request.url === transportFailureURL || request.url === episodesTransportFailureURL ||
+          request.url === searchBase + 'transport-failure') {
         return Promise.reject(new Error('fixture transport failure with private request details'));
       }
       assert.ok(responses[request.url], 'Unexpected request: ' + request.url);
-      return Promise.resolve({ statusCode: 200, body: responses[request.url] || '' });
+      return Promise.resolve({
+        statusCode: [episodesHTTPFailureURL, playerHTTPFailureURL].includes(request.url) ? 502 : 200,
+        body: responses[request.url] || '',
+      });
     },
   },
   $next: {
@@ -150,6 +165,25 @@ function settle() {
   await settle();
   assert.equal(calls[3][0], 'player');
   assert.equal(calls[3][1], mediaURL);
+
+  for (const [url, message] of [
+    [episodesHTTPFailureURL, '分集頁面回覆 HTTP 502，請稍後再試。'],
+    [episodesMissingListURL, '分集頁面未提供有效分集資料，請稍後再試。'],
+    [episodesEmptyListURL, '分集頁面未提供有效分集資料，請稍後再試。'],
+    [episodesMalformedListURL, '分集回應格式有誤，請稍後再試。'],
+    [episodesTransportFailureURL, '分集頁面請求失敗，請稍後再試。'],
+  ]) {
+    const first = calls.length;
+    sandbox.Episodes(url);
+    await settle();
+    assert.deepEqual(calls.slice(first), [['empty', message]]);
+  }
+  const httpFailureFirst = calls.length;
+  sandbox.Player(playerHTTPFailureURL);
+  await settle();
+  assert.deepEqual(calls.slice(httpFailureFirst), [
+    ['empty', '播放頁面回覆 HTTP 502，請稍後再試。'],
+  ]);
 
   for (const episode of [2, 3, 4, 5]) {
     const first = calls.length;
