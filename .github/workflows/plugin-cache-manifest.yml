@@ -56,3 +56,6 @@ jobs:
 
       - name: Verify grigri plugin playback and failure contracts
         run: node plugin_grigri/node_test_contract.js
+
+      - name: Verify libvio episode HTTP and content contracts
+        run: node plugin_libvio/node_test_episodes_contract.js

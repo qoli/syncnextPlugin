@@ -1502,6 +1502,12 @@ function Episodes(inputURL) {
   let datas = [];
 
   $http.fetch(req).then(function (res) {
+    const status = res.statusCode;
+    if (status < 200 || status >= 300) {
+      $next.emptyView("libvio 分集請求失敗（HTTP " + status + "）。");
+      return;
+    }
+
     if (!detailHasPlayableSourceTag(res.body)) {
       if ($next.emptyView) {
         $next.emptyView("此資源目前僅網盤或無站內可播源，請返回選擇其他資源。");
