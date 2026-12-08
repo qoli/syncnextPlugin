@@ -11,7 +11,7 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from gateway import Handler, Session, playlist_episodes
+from gateway import Gateway, Handler, ProxyServer, Session, playlist_episodes
 from manifests import hls_vtt, master_playlist, media_playlist
 from youtube import RangeReader, byte_range, load_subtitle, segment_base
 
@@ -126,6 +126,42 @@ class ProxyTests(unittest.TestCase):
         connections = self.upstream_calls[before:]
         self.assertEqual(len(connections), 2)
         self.assertEqual(len(set(connections)), 1)
+
+    def test_idle_sweep_runs_without_new_requests_and_keeps_playback_url(self):
+        session = Session('def', self.source, Path(self.temp.name) / 'idle-session')
+        finished, cleared = threading.Event(), threading.Event()
+        def record(event):
+            if event.get('event') == 'range':
+                finished.set()
+            if event.get('event') == 'media_cache_cleanup':
+                cleared.set()
+        gateway = Gateway.__new__(Gateway)
+        gateway.lock, gateway.sessions, gateway.record = threading.Lock(), {'def':session}, record
+        gateway.args = SimpleNamespace(cache_idle_seconds=0.05)
+        gateway.cache_cleanup = {'idleSeconds':0.05,'filesRemoved':0,'reclaimedBytes':0,'failures':0,'lastError':None}
+        server = ProxyServer(('127.0.0.1',0), Handler)
+        server.gateway = gateway
+        thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True)
+        thread.start()
+        try:
+            origin = f'http://127.0.0.1:{server.server_port}'
+            request = Request(origin + '/sessions/def/video.mp4', headers={'Range':'bytes=1200-1299'})
+            with urlopen(request) as response:
+                self.assertEqual(response.read(), self.body[1200:1300])
+            self.assertTrue(finished.wait(2), 'HTTP media request did not finish')
+            self.assertTrue(cleared.wait(2), 'idle cache was not reclaimed by the serving loop')
+            self.assertFalse(session.media_readers['721'].path.exists())
+            self.assertGreater(gateway.cache_cleanup['reclaimedBytes'], 0)
+            self.assertEqual(gateway.cache_cleanup['failures'], 0)
+            with urlopen(origin + '/sessions/def/manifest.mpd') as response:
+                self.assertEqual(response.read(), session.manifest)
+            before = len(self.upstream_calls)
+            with urlopen(request) as response:
+                self.assertEqual(response.status, 206)
+                self.assertEqual(response.read(), self.body[1200:1300])
+            self.assertEqual(len(self.upstream_calls), before + 1)
+        finally:
+            server.shutdown(); server.server_close(); thread.join()
 
     def test_invalid_range(self):
         with self.assertRaises(HTTPError) as caught:

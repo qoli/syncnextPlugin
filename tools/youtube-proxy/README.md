@@ -49,11 +49,23 @@ AVC HLS 的字幕由 AVPlayer 選擇。App 的插幀畫面原本會遮住該字�
 
 媒體回傳 `301`／`302`／`303`／`307`／`308` 時，同一 GET／Range 允許一次 urllib 導向恢復，沿用標準庫的導向與循環上限。只有精確 `206`／`Content-Range` 驗證通過後，才記住終點供後續連線重用；跨 origin 移除 Cookie 與授權標頭，HTTPS 不降至 HTTP。若選播階段的索引仍因導向恢復失敗，最多重新解析同影片、同畫質一次，且影音格式、codec、尺寸與檔案大小必須一致；不將重新解析的來源混入既有播放快取。耗盡後明確回報最初 HTTP 狀態及終止原因。其他媒體錯誤不觸發此重試，CDN 直接回傳的 `403` 亦不會被當成 Cookie 過期。
 
-`events.jsonl` 的 Range 紀錄包含 `startedAt`、`upstreamHeadersSeconds`、`firstChunkSeconds`、`firstWriteSeconds` 與 `elapsedSeconds`，可對齊 tvOS seek 日誌。`clientHost` 區分區網客戶端；`cacheReadBytes`／`upstreamReadBytes` 區分實際讀取來源，全命中時不會有上游請求。`cacheFillWaitSeconds`／`cacheFillWaitCount` 記錄等待其他請求填補同一缺口的時間與次數；額外連線另記 `media_parallel_range`。每輪磁碟快取留在上述私人 run 目錄，不會打入插件包。
+`events.jsonl` 的 Range 紀錄包含 `startedAt`、`upstreamHeadersSeconds`、`firstChunkSeconds`、`firstWriteSeconds` 與 `elapsedSeconds`，可對齊 tvOS seek 日誌。`clientHost` 區分區網客戶端；`cacheReadBytes`／`upstreamReadBytes` 區分實際讀取來源，全命中時不會有上游請求。`cacheFillWaitSeconds`／`cacheFillWaitCount` 記錄等待其他請求填補同一缺口的時間與次數；額外連線另記 `media_parallel_range`。磁碟快取位於私人 run 目錄，依下述生命週期回收，不會打入插件包。
 
 導向恢復記錄 `media_range_fallback_started`／`succeeded`／`failed`、每一跳的 HTTP 狀態與主機名稱；選播重取另記 `media_resolve_retry` 與 `media_resolve_recovery_succeeded`／`failed`。日誌不包含簽名查詢參數或授權標頭。
 
 Cookie、上游簽名網址與私人 extractor 日誌保留在 Mac，不出現在插件交接或測試包。區網 HTTP 沒有配對與 TLS，可連到代理的裝置能使用已解析的串流。解析及媒體連線使用 IPv4；不修改 Clash 或系統路由。遇到 `youtube_cookies_invalid`，或 yt-dlp 清掉登入 Cookie 時，自動透過 CDP 更新並重跑原請求；畫質、client 與 URL 不變。Cookie 更新與解析共用鎖，避免其他請求使用失效副本。缺少 YouTube 分頁時只新增一個並等待載入，不關閉或導覽其他分頁；`cookie_cdp_refreshed.tabCreated` 記錄是否新增。每組已被拒絕的 Cookie 不重用；CDP 不可用、開分頁失敗、頁面載入失敗、沒有登入或回傳同一組失效 Cookie 時明確失敗，不匿名繼續。CDN 403、地區或格式限制不觸發 Cookie 重試，也不換 client 或改畫質。
+
+## 快取回收
+
+影音快取是播放期間的暫存。預設同一播放工作階段連續 **30 分鐘**沒有影音讀取，且影音兩軌的所有請求都已結束後，自動刪除 `media-cache/video.mp4`、`audio.mp4`，並在同一鎖內清空快取索引。掃描每 60 秒進行一次，無新請求時仍會執行；若設定的閒置時間短於 60 秒，掃描間隔隨之縮短。時間從最後一筆讀取結束或取消時計算，seek 或 HTTP 斷線不會直接觸發清理。
+
+工作階段、MPD／HLS、字幕、解析資料和診斷日誌保留。清理後沿用相同播放網址，下一次 Range 請求依原本流程向上游取回原始位元組；長時間暫停後可能需要重新下載已回收的片段。上游簽名失效或取流失敗照原契約明確回報，不因清理新增重新解析或切換畫質。
+
+可用 `./Start.command --cache-idle-seconds 1800` 調整閒置秒數，接受有限的正數。啟動時另清除已退出程序的舊 run 影音快取；Cookie、執行環境與日誌不在刪除範圍。每輪程序從初始化開始持有獨立的檔案鎖；舊版沒有鎖時，以執行中程序的實際 `--artifacts` 參數辨認使用中的目錄，不以可能重用的歷史 PID 決定是否刪除。程序當機或被強制結束後，下一次啟動可回收遺留快取。
+
+直接啟動 `gateway.py` 時，僅在明確指定 `--runs-root`，且 `--artifacts` 為其直接子目錄時清理其他 run；`Start.command` 會傳入私人 `runs/` 根目錄。無法確認程序狀態時保留舊快取並記錄原因。
+
+`events.jsonl` 的 `media_cache_cleanup` 記錄 `reason: startup|idle`、移除檔案數、依實際磁碟配置計算的 `reclaimedBytes` 與錯誤。`/status` 的 `cacheCleanup` 提供閒置設定、本輪回收累計、失敗數與最近的錯誤；刪除失敗時保留對應的快取索引並回報原因。
 
 ## 已知問題
 
@@ -78,6 +90,8 @@ Cookie 測試覆蓋真實失效路徑的狀態：重用既有分頁、缺少分�
 媒體恢復測試以實際 HTTP fixture 驗證多跳導向、終點重用、跨 origin 標頭、循環與缺少 Location、錯誤 Range、HTTPS 降級，以及直接 403 不重試；另驗證同影片／畫質只重取一次、格式變更拒絕與耗盡時保留原因。
 
 併發 Range 測試會暫停一筆真實 HTTP 上游回應，驗證已快取資料與另一位置的缺口能在該回應解除前完成；其他快取測試涵蓋重疊去重、取消後釋放缺口與原始位元組一致性。
+
+回收測試涵蓋使用中兩軌保護、取消後重新計時、閒置邊界、刪檔與索引同步、回收後以相同播放網址取得原始位元組、沒有新請求時自動掃描，以及清理失敗和上游失效的明確回報。啟動測試另驗證程序鎖、當機後釋放、舊版含空格的路徑辨認，並確認日誌與解析資料保留。
 
 目錄回歸測試使用 5 個真實 SHOW 卡片與 VL 導向，檢查繁中分組、一般列表不受影響；需使用 Setup.command 安裝的鎖定 yt-dlp 環境。真站驗證另確認 CLI 實際載入 `syncnext_shows` plugin，不能只直接呼叫測試內的解析方法。
 

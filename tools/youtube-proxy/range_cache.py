@@ -1,20 +1,62 @@
 """Session-local, on-demand storage of already verified original media bytes."""
 
+from contextlib import contextmanager
 from pathlib import Path
 import threading
 import time
 
+from cache_cleanup import cleanup_error, cleanup_result, remove_cache_file
 from youtube import RangeReader
 
 
+class MediaCache:
+    """One lifetime for both tracks; no network or client writes under this lock."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.active_requests = 0
+        self.last_activity = clock()
+        self.readers = []
+
+    @contextmanager
+    def request(self):
+        with self.lock:
+            self.active_requests += 1
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.active_requests -= 1
+                self.last_activity = self.clock()
+
+    def discard_idle(self, idle_seconds):
+        result = cleanup_result()
+        with self.lock:
+            if self.active_requests or self.clock() - self.last_activity < idle_seconds:
+                return result
+            for reader in self.readers:
+                try:
+                    files, released = remove_cache_file(reader.path)
+                    # A new request must never see spans for a removed file.
+                    reader.spans.clear()
+                    result["filesRemoved"] += files
+                    result["reclaimedBytes"] += released
+                except OSError as error:
+                    result["errors"].append(cleanup_error(reader.path, error))
+        return result
+
+
 class CachedRangeReader:
-    def __init__(self, track, path, on_recovery=None):
+    def __init__(self, track, path, on_recovery=None, cache=None):
         self.reader = RangeReader(track, on_recovery=on_recovery)
         self.path = Path(path)
         self.spans = []  # Half-open byte intervals, sorted and disjoint.
         self.lock = threading.Lock()
         self.changed = threading.Condition(self.lock)
         self.pending = []  # Missing intervals currently being fetched by a client.
+        self.cache = cache if cache is not None else MediaCache()
+        self.cache.readers.append(self)
 
     def _include(self, start, end):
         merged = []
@@ -26,6 +68,10 @@ class CachedRangeReader:
         self.spans = merged
 
     def chunks(self, start, end, on_headers=None, on_read=None, on_wait=None):
+        with self.cache.request():
+            yield from self._chunks(start, end, on_headers, on_read, on_wait)
+
+    def _chunks(self, start, end, on_headers, on_read, on_wait):
         with self.changed:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             # Each request has its own cursor. Publish spans only after unbuffered

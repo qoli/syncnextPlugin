@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 
+from cache_cleanup import DEFAULT_CACHE_IDLE_SECONDS, positive_seconds
 
 HERE = Path(__file__).resolve().parent
 STATE = Path.home() / "Library/Application Support/SyncnextYouTubeProxy"
@@ -34,6 +35,8 @@ def main():
     parser.add_argument("--bind", help="Apple TV 能連到的 Mac IPv4；省略時取預設網路介面")
     parser.add_argument("--port", default=18771, type=int)
     parser.add_argument("--cdp-url", default="http://localhost:9222")
+    parser.add_argument("--cache-idle-seconds", type=positive_seconds, default=DEFAULT_CACHE_IDLE_SECONDS,
+                        help="影音快取在沒有進行中請求且閒置此秒數後回收（預設 1800）")
     args = parser.parse_args()
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True)
@@ -59,7 +62,8 @@ def main():
     print("代理日誌：" + str(directory), flush=True)
     print(f"插件網址：http://{address}:{args.port}/plugin_youtube/config.json", flush=True)
     command = [str(STATE / "venv/bin/python"), str(HERE / "gateway.py"), "--bind", address, "--port", str(args.port),
-               "--artifacts", str(directory), "--extractor", str(extractor),
+               "--artifacts", str(directory), "--runs-root", str(STATE / "runs"),
+               "--cache-idle-seconds", str(args.cache_idle_seconds), "--extractor", str(extractor),
                "--js-runtime", "deno:" + require_program("deno"), "--node", require_program("node"),
                "--cdp-url", args.cdp_url, "--cdp-cookie-file", str(cookie_file)]
     if cookie_file.exists():

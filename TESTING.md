@@ -161,6 +161,8 @@ case 明細，但只要另有實際播放 journey 成功，不會把整個插件
 最低驗證另包含 `"$HOME/Library/Application Support/SyncnextYouTubeProxy/venv/bin/python" -m unittest discover -s tools/youtube-proxy -p 'test_*.py' -v`（先完成 Setup.command，使用鎖定 yt-dlp）
 與 `node --test tools/youtube-proxy/cookies_from_arc.test.mjs`。
 
+影音快取回收需驗證使用中兩軌與併發讀取不被刪除、取消後重新計算閒置時間、刪檔與 Range 索引同步，以及同一播放網址回收後仍能取得原始位元組。啟動掃尾只能清已退出程序的影音快取，保留日誌與解析資料；程序狀態不可確認或刪除失敗時需有明確紀錄。`test_cache_cleanup.py`、`test_range_cache.py` 與 `test_proxy.py` 分別覆蓋程序擁有權、讀取生命週期和實際 HTTP serving loop；這些測試不代表 tvOS 實播驗收。
+
 以暫存的單筆訂閱表指向 `syncnextplugin://http://<MacIP>:<port>/plugin_youtube/config.json`，
 再跑本節的 subscription runner（使用 `--subscriptions-file`、`--only=plugin_youtube`）。
 清單與分集測試需使用頻道的真實播放列表；Premium 與字幕驗證可使用明確標示的 SEED 樣本頁。

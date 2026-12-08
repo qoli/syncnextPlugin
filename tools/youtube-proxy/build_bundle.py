@@ -10,6 +10,7 @@ FILES = (
     "plugin_youtube/config.json", "plugin_youtube/app.js", "plugin_youtube/node_test_youtube.js",
     "tools/youtube-proxy/gateway.py", "tools/youtube-proxy/youtube.py", "tools/youtube-proxy/manifests.py",
     "tools/youtube-proxy/range_cache.py", "tools/youtube-proxy/test_range_cache.py",
+    "tools/youtube-proxy/cache_cleanup.py", "tools/youtube-proxy/test_cache_cleanup.py",
     "tools/youtube-proxy/test_range_concurrency.py",
     "tools/youtube-proxy/test_media_recovery.py",
     "tools/youtube-proxy/manage.py", "tools/youtube-proxy/index.html", "tools/youtube-proxy/requirements.txt",

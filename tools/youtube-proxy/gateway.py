@@ -17,8 +17,9 @@ from urllib.parse import parse_qs, quote, urlsplit
 import uuid
 from xml.sax.saxutils import escape
 
+from cache_cleanup import CACHE_SWEEP_SECONDS, DEFAULT_CACHE_IDLE_SECONDS, cleanup_stale_runs, positive_seconds, run_cache_lease
 from manifests import make_mpd, master_playlist, media_playlist, subtitle_playlist, hls_vtt
-from range_cache import CachedRangeReader
+from range_cache import CachedRangeReader, MediaCache
 from youtube import MediaRedirectFailure, RangeReader, byte_range, load_subtitle, premium_state, private_youtube_cookies, segment_base, youtube_cookie_identity
 
 
@@ -86,8 +87,10 @@ class Session:
         self.id, self.source, self.directory = identifier, source, directory
         context = {'sessionID': identifier, 'videoId': source['id'], 'profile': source['profile'], 'stage': 'media'}
         recovery = (lambda event: record({**event, **context})) if record is not None else None
+        self.media_cache = MediaCache()
         self.media_readers = {source[kind]["format_id"]: CachedRangeReader(
-            source[kind], directory / "media-cache" / (kind + ".mp4"), on_recovery=recovery) for kind in ("video", "audio")}
+            source[kind], directory / "media-cache" / (kind + ".mp4"), on_recovery=recovery,
+            cache=self.media_cache) for kind in ("video", "audio")}
         self.manifest = make_mpd(source)
         self.master = master_playlist(source)
         self.playlists = {kind: media_playlist(source[kind], kind + ".mp4") for kind in ("video", "audio")}
@@ -123,6 +126,8 @@ class Gateway:
         self.artifacts = args.artifacts
         self.artifacts.mkdir(parents=True, exist_ok=True)
         self.lock, self.extract_lock = threading.Lock(), threading.Lock()
+        self.cache_cleanup = {"idleSeconds": args.cache_idle_seconds, "filesRemoved": 0,
+                              "reclaimedBytes": 0, "failures": 0, "lastError": None}
         self.sessions, self.subtitles, self.playlists, self.playlist_locks, self.allowed_videos = {}, {}, {}, {}, {SAMPLE}
         self.cookie_path = self.artifacts / "youtube-working.cookies.txt"
         self.cookie_count = private_youtube_cookies(args.cookie_file, self.cookie_path) if args.cookie_file else 0
@@ -137,6 +142,23 @@ class Gateway:
         with self.lock:
             with (self.artifacts / "events.jsonl").open("a") as output:
                 output.write(json.dumps({"time": time.time(), **event}, ensure_ascii=False) + "\n")
+
+    def record_cache_cleanup(self, result):
+        with self.lock:
+            self.cache_cleanup["filesRemoved"] += result["filesRemoved"]
+            self.cache_cleanup["reclaimedBytes"] += result["reclaimedBytes"]
+            self.cache_cleanup["failures"] += len(result["errors"])
+            if result["errors"]:
+                self.cache_cleanup["lastError"] = result["errors"][-1]["error"]
+
+    def cleanup_idle_caches(self):
+        with self.lock:
+            sessions = list(self.sessions.values())
+        for session in sessions:
+            result = session.media_cache.discard_idle(self.args.cache_idle_seconds)
+            if result["filesRemoved"] or result["errors"]:
+                self.record_cache_cleanup(result)
+                self.record({"event": "media_cache_cleanup", "reason": "idle", "sessionID": session.id, **result})
 
     def refresh_cookies(self):
         """Called under extract_lock; never retry a known-rejected generation."""
@@ -386,13 +408,14 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/health", "/status"):
             with gateway.lock:
                 sessions = [s.summary() for s in gateway.sessions.values()]
+                cache_cleanup = dict(gateway.cache_cleanup)
             return self.json({"pluginURL": gateway.origin + "/plugin_youtube/config.json", "channel": CHANNEL,
                               "playlists": len(gateway.allowed_playlists), "loadedPlaylists": len(gateway.playlists),
                               "traditionalChinesePlaylists": sum(is_traditional_chinese_playlist(e) for e in gateway.catalog.get("entries", [])),
                               "cookiesLoaded": bool(gateway.cookie_count) and not gateway.cookies_invalid,
                               "cookieRecovery": {"mode": "automatic-cdp", "refreshes": gateway.cookie_refreshes,
                                                  "needsRefresh": gateway.cookies_invalid, "lastError": gateway.cookie_refresh_error},
-                              "sessions": sessions})
+                              "cacheCleanup": cache_cleanup, "sessions": sessions})
         if path == "/plugin_youtube/config.json":
             config = json.loads((PLUGIN / "config.json").read_text())
             config["host"] = gateway.origin
@@ -511,11 +534,27 @@ class Handler(BaseHTTPRequestHandler):
         yield from reader.chunks(start, end, on_headers=received_headers, on_read=read_bytes, on_wait=waited)
 
 
+class ProxyServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.next_cache_cleanup = time.monotonic()
+
+    def service_actions(self):
+        now = time.monotonic()
+        if now >= self.next_cache_cleanup:
+            self.gateway.cleanup_idle_caches()
+            self.next_cache_cleanup = now + min(CACHE_SWEEP_SECONDS, self.gateway.args.cache_idle_seconds)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", required=True)
     parser.add_argument("--port", type=int, default=18771)
     parser.add_argument("--artifacts", type=Path, required=True)
+    parser.add_argument("--runs-root", type=Path, help="Managed private runs directory for startup cache cleanup")
+    parser.add_argument("--cache-idle-seconds", type=positive_seconds, default=DEFAULT_CACHE_IDLE_SECONDS)
     parser.add_argument("--extractor", required=True)
     parser.add_argument("--player-client", default="tv_samsung")
     parser.add_argument("--js-runtime", default="deno")
@@ -526,13 +565,27 @@ def main():
     parser.add_argument("--subtitle-language", default="zh-TW")
     args = parser.parse_args()
     os.umask(0o077)
+    args.artifacts = args.artifacts.resolve()
+    if args.runs_root is not None and args.artifacts.parent != args.runs_root.resolve():
+        parser.error("--artifacts must be a direct child of --runs-root")
+    with run_cache_lease(args.artifacts):
+        serve(args)
+
+
+def serve(args):
+    def record_startup(event):
+        with (args.artifacts / "events.jsonl").open("a") as output:
+            output.write(json.dumps({"time": time.time(), **event}, ensure_ascii=False) + "\n")
+
+    startup = cleanup_stale_runs(args.artifacts, record_startup) if args.runs_root is not None else None
     try:
         gateway = Gateway(args)
     except ProxyError as error:
         print(json.dumps({"event": "startup_failed", "error": error.code, "message": error.message}, ensure_ascii=False), flush=True)
         sys.exit(1)
-    server = ThreadingHTTPServer((args.bind, args.port), Handler)
-    server.daemon_threads = True
+    if startup is not None:
+        gateway.record_cache_cleanup(startup)
+    server = ProxyServer((args.bind, args.port), Handler)
     server.gateway = gateway
     ready = {"event": "ready", "gatewayPID": os.getpid(), "pluginURL": gateway.origin + "/plugin_youtube/config.json",
              "dashboardURL": gateway.origin + "/", "playlists": len(gateway.allowed_playlists)}

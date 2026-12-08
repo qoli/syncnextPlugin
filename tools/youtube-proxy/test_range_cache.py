@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from range_cache import CachedRangeReader
 
@@ -89,3 +90,60 @@ class RangeCacheTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'cached_range_incomplete'):
             self.read(0, 63)
         self.assertEqual(self.source.calls, [(0, 63)])
+
+    def test_idle_cleanup_resets_ranges_and_refetches_original_bytes(self):
+        now = [0.0]
+        cache = self.cache.cache
+        cache.clock = lambda: now[0]
+        self.read(0, 127)
+        now[0] = 1799
+        self.assertEqual(cache.discard_idle(1800)["filesRemoved"], 0)
+        self.assertEqual(self.read(16, 63), self.body[16:64])
+        now[0] += 1800
+        self.assertEqual(cache.discard_idle(1800)["filesRemoved"], 1)
+        self.assertFalse(self.cache.path.exists())
+        self.assertEqual(self.cache.spans, [])
+        self.assertEqual(self.read(16, 63), self.body[16:64])
+        self.assertEqual(self.source.calls, [(0, 127), (16, 63)])
+
+    def test_active_request_protects_both_tracks_and_cancel_restarts_idle_period(self):
+        now = [0.0]
+        cache = self.cache.cache
+        cache.clock = lambda: now[0]
+        audio = CachedRangeReader({'url':'http://example.invalid/audio','filesize':len(self.body),'http_headers':{}},
+                                  self.cache.path.with_name("audio.mp4"), cache=cache)
+        audio.reader = Source(self.body)
+        self.assertEqual(b"".join(audio.chunks(0, 31)), self.body[:32])
+        incoming = self.cache.chunks(0, 127)
+        self.assertEqual(next(incoming), self.body[:32])
+        now[0] = 5000
+        self.assertEqual(cache.discard_idle(1800)["filesRemoved"], 0)
+        self.assertTrue(audio.path.exists())
+        incoming.close()
+        self.assertEqual(cache.active_requests, 0)
+        self.assertEqual(self.cache.pending, [])
+        self.assertEqual(cache.discard_idle(1800)["filesRemoved"], 0)
+        now[0] += 1800
+        self.assertEqual(cache.discard_idle(1800)["filesRemoved"], 2)
+        self.assertEqual(self.read(0, 127), self.body[:128])
+
+    def test_failed_deletion_preserves_index_and_reports_the_error(self):
+        self.read(0, 63)
+        cache = self.cache.cache
+        cache.last_activity -= 1800
+        with patch("range_cache.remove_cache_file", side_effect=PermissionError(13, "fixture")):
+            result = cache.discard_idle(1800)
+        self.assertEqual(result["filesRemoved"], 0)
+        self.assertEqual(result["errors"][0]["error"], "PermissionError")
+        self.source.failure = ValueError("upstream_http_403")
+        self.assertEqual(self.read(0, 63), self.body[:64])
+
+    def test_evicted_bytes_propagate_upstream_failure_without_retry(self):
+        self.read(0, 63)
+        cache = self.cache.cache
+        cache.last_activity -= 1800
+        self.assertEqual(cache.discard_idle(1800)["filesRemoved"], 1)
+        self.source.failure = ValueError("upstream_http_403")
+        with self.assertRaisesRegex(ValueError, "upstream_http_403"):
+            self.read(0, 63)
+        self.assertEqual(self.source.calls, [(0, 63), (0, 63)])
