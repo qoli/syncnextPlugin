@@ -711,23 +711,17 @@ function buildMedias(inputURL) {
 }
 
 function Search(inputURL, key) {
-  var url = normalizeURL(inputURL);
+  const url = normalizeURL(inputURL);
 
   safeFetch(url, 'GET', null, null, function (res, err) {
-    if (err) {
-      $next.emptyView(err === DDYS_VERIFICATION_REJECTED
-        ? 'DDYS 搜尋失敗：站方驗證未通過。'
-        : 'DDYS 搜尋請求失敗，請稍後再試。');
+    const status = res && Number(res.statusCode || res.status);
+    if (err || !(status >= 200 && status < 300)) {
+      // A late emptyView can overwrite another source's page on older clients.
+      $next.toSearchMedias('[]', key);
       return;
     }
 
-    var status = Number(res.statusCode || res.status);
-    if (!(status >= 200 && status < 300)) {
-      $next.emptyView('DDYS 搜尋請求失敗，請稍後再試。');
-      return;
-    }
-
-    var datas = parseMediaCardsFromHTML(res.body);
+    const datas = parseMediaCardsFromHTML(res.body);
     $next.toSearchMedias(JSON.stringify(datas), key);
   });
 }

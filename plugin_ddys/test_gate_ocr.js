@@ -427,15 +427,16 @@ async function testRejectedCookieFailsWithoutGateBypass() {
   assert.strictEqual(bypassCount, 0);
 }
 
-async function testSearchDistinguishesRequestFailureFromNoMatches() {
+async function testSearchCompletesOnlyItsOwnKey() {
   const context = loadPlugin();
   const results = [];
-  const failures = [];
+  const pageMessages = [];
+  context.console = { log: (message) => pageMessages.push(message) };
   context.$next.toSearchMedias = function (data, key) {
     results.push({ medias: JSON.parse(data), key: key });
   };
   context.$next.emptyView = function (message) {
-    failures.push(message);
+    pageMessages.push(message);
   };
   const searchURL = 'https://ddys.app/?s=fixture&post_type=post';
   const pool = cookiePool([
@@ -448,45 +449,54 @@ async function testSearchDistinguishesRequestFailureFromNoMatches() {
     return requests.length === 1 ? Promise.resolve({ statusCode: 200, body: pool }) : respond();
   };
 
-  async function search(response) {
+  async function search(key, response) {
     respond = response;
     requests = [];
-    context.Search(searchURL, 'search-fixture');
+    context.Search(searchURL, key);
     await new Promise(setImmediate);
     assert.strictEqual(requests.length, 2);
     assert.strictEqual(requests[1], searchURL);
+    assert.deepStrictEqual(pageMessages, []);
   }
 
-  await search(function () {
-    return Promise.resolve({ statusCode: 200, body: '<div class="ddys-protect-gate"></div>' });
+  // A delayed gate rejection must not replace the page opened after the search.
+  let finishGate;
+  await search('pending-gate', function () {
+    return new Promise((resolve) => { finishGate = resolve; });
   });
-  await search(function () {
-    return Promise.reject(new Error('connection reset'));
-  });
-  await search(function () {
-    return Promise.resolve({ statusCode: 503, body: '<main>service unavailable</main>' });
-  });
-  assert.deepStrictEqual(failures, [
-    'DDYS 搜尋失敗：站方驗證未通過。',
-    'DDYS 搜尋請求失敗，請稍後再試。',
-    'DDYS 搜尋請求失敗，請稍後再試。',
-  ]);
-  assert.deepStrictEqual(results, []);
-
-  await search(function () {
-    return Promise.resolve({ statusCode: 200, body: '<main>找不到符合條件的作品</main>' });
-  });
-  assert.deepStrictEqual(results, [{ medias: [], key: 'search-fixture' }]);
-
-  await search(function () {
+  await search('new-search', function () {
     return Promise.resolve({
       statusCode: 200,
       body: '<article id="post-123" class="post-box"><h2 class="post-title"><a href="/example/">Example</a></h2></article>',
     });
   });
-  assert.strictEqual(results.length, 2);
-  assert.strictEqual(results[1].key, 'search-fixture');
-  assert.strictEqual(results[1].medias[0].id, '123');
+  finishGate({ statusCode: 200, body: '<div class="ddys-protect-gate"></div>' });
+  await new Promise(setImmediate);
+  assert.deepStrictEqual(pageMessages, []);
+  assert.strictEqual(results[0].key, 'new-search');
+  assert.strictEqual(results[0].medias[0].id, '123');
+
+  await search('network', function () {
+    return Promise.reject(new Error('connection reset'));
+  });
+  await search('unavailable', function () {
+    return Promise.resolve({ statusCode: 503, body: '<main>service unavailable</main>' });
+  });
+  await search('no-matches', function () {
+    return Promise.resolve({ statusCode: 200, body: '<main>找不到符合條件的作品</main>' });
+  });
+
+  context.$http.fetch = () => Promise.reject(new Error('cookie pool unavailable'));
+  context.Search(searchURL, 'cookie-pool');
+  await new Promise(setImmediate);
+  assert.deepStrictEqual(pageMessages, []);
+  assert.deepStrictEqual(results.slice(1), [
+    { medias: [], key: 'pending-gate' },
+    { medias: [], key: 'network' },
+    { medias: [], key: 'unavailable' },
+    { medias: [], key: 'no-matches' },
+    { medias: [], key: 'cookie-pool' },
+  ]);
 }
 
 async function main() {
@@ -504,7 +514,7 @@ async function main() {
   testPlayerRequiresCandidateSupportForV3URLs();
   await testSafeFetchInjectsCookie();
   await testRejectedCookieFailsWithoutGateBypass();
-  await testSearchDistinguishesRequestFailureFromNoMatches();
+  await testSearchCompletesOnlyItsOwnKey();
   console.log('plugin_ddys gate/OCR/cookie-pool tests passed');
 }
 
