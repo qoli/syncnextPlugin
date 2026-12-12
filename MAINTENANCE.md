@@ -230,7 +230,10 @@ Telegram 公告。這是整套插件維護 SOP，不能只執行 smoke、分類�
 本機 smoke 腳本、工具鏈及依賴版本可依既有授權調整；不得因此繞過共用 challenge core
 或降低 gate，Gimy 的新增依賴限制仍依本節末段。
 
-1. 先執行 smoke，確認本輪程序結果與報告時間；不能把 `--smoke-fail-exit=soft` 的 exit 0
+1. 先執行 smoke，分別核對正式 v3 與 HD.Rip 獨立訂閱的程序結果、報告時間及來源。
+   依 [TESTING.md §3.3](./TESTING.md#33-macos-每日-smoke) 檢查兩份報告，確認 HD.Rip
+   六個入口都有完整清單與逐台播放案例。任一份缺漏時仍檢查另一份，兩份都適用下列維護流程。
+   不能把 `--smoke-fail-exit=soft` 的 exit 0
    當成全部通過，也不能讀取舊報告冒充本輪成功。案例失敗、fatal error、插件不可用／未證明、
    challenge 失敗，或 runner／報告不完整，都進入問題定位。
 2. **沒有問題時立即安靜結束**，不啟動維護、修復、GitHub／Notion 更新或 Telegram 公告。
@@ -303,7 +306,7 @@ syncnextPlugin_all_plugin_test_runs/invalid_sources_latest.*
 
 規則：
 
-- 每日一般 smoke 由 Codex 定時任務於 08:00（Asia/Shanghai）在 macOS 本機執行；排程、工具鏈和本機報告位置依 [TESTING.md §3.2](./TESTING.md#32-macos-每日-smoke)。原始 smoke 報告保存在本機；問題修復與發布依第 5.1 節。
+- 每日一般 smoke 由 Codex 定時任務於 08:00（Asia/Shanghai）在 macOS 本機執行；排程、工具鏈和本機報告位置依 [TESTING.md §3.3](./TESTING.md#33-macos-每日-smoke)。原始 smoke 報告保存在本機；問題修復與發布依第 5.1 節。
 - 日常與單插件調試一律使用第 4.2 節的 `/tmp` 輸出；完成後由系統暫存區管理，不把結果留在 repo。
 - 只有明確要更新受版本控制的 smoke 狀態或 README 區塊時，才使用 repo 輸出／`--update-readme`，並在 commit 中包含這些生成檔。
 - 若誤在 repo 根目錄執行，先以 `git status --short` 與 `git diff` 精確列出本次生成的檔案；只移除本次新建的時間戳資料夾，並只還原本次改動的 generated latest 檔。不要清理整個歷史資料夾，也不要碰使用者既有輸出。

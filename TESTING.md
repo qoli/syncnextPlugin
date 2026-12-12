@@ -183,8 +183,11 @@ App 端 `YouTubeProxyPoC` case 的 `--youtube-proxy-packaged=1` 走完整插件�
 
 一般 smoke 已從 public GitHub Actions 遷移至 Codex 定時任務，每日於 **08:00（Asia/Shanghai）**
 在建立任務的本聊天使用 macOS 本機執行。本機網路是此 smoke 的
-預期執行環境；從正式 `sourcesv3.json` 載入所有插件，沒有排除名單，包含 `plugin_czzy`
-與 `plugin_libvio`。Managed 插件透過第 3.1 節的 adapter 與 WASI core 執行。
+預期執行環境。共用 core 建置與 target discovery 成功後，依序執行兩份公開訂閱表，
+兩輪使用相同的 adapter、WASI core、strict probe 與 managed challenge 要求，不設排除名單。
+
+- 正式 [sourcesv3.json](https://raw.githubusercontent.com/qoli/syncnext-api/refs/heads/main/sourcesv3.json) 的全部插件，包含 `plugin_czzy`、`plugin_libvio`、`plugin_gimy`。
+- HD.Rip 獨立 [sources.json](https://raw.githubusercontent.com/qoli/syncnextPlugin/refs/heads/main/plugin_hdrip/sources.json) 的全部入口。依第 3.1 節逐台驗證，不傳 `--live-channel-ids`。以 repo 的 `plugin_hdrip/sources.json` 核對入口，實際測試使用公開訂閱與公開插件。
 
 本機入口是 `tools/run-subscription-smoke.mjs`，使用目前 Node 執行檔（已驗證 Node 26）。
 在新的 checkout 先跑 `npm ci --include=dev`，安裝 lock 指定的 smoke 工具依賴。
@@ -196,7 +199,7 @@ matching `swift-6.4.1-RELEASE_wasm` SDK。Xcode 內附 Apple Swift 不能替代 
 `SYNCNEXT_CHALLENGE_SWIFT_SDK`、`SYNCNEXT_CHALLENGE_HARNESS`，並在 Codex 任務的執行環境提供這些設定。
 
 每次執行會先以增量建置更新共用 core，通過 native／WASI 測試及 target discovery，
-再跑訂閱 smoke。工具鏈及 target 缺失會直接失敗，不會改走不含 adapter 的流程。
+再跑兩份訂閱 smoke。工具鏈及 target 缺失會直接失敗，不會改走不含 adapter 的流程。
 建置與 WASM 產物位於 `~/Library/Caches/SyncnextPluginSmoke/`，不修改 App 的建置產物。
 
 ```bash
@@ -209,7 +212,11 @@ npm run smoke:daily
 沒有問題時立即安靜結束，不啟動其他維護、修復或發布工作；有問題時依
 [MAINTENANCE.md §5.1](./MAINTENANCE.md#51-codex-每日自動維護) 執行完整的確認、修復、驗證與發布；
 疑似上游／地域限制時，包含本機多出口比較、實際分流查核及有證據的 Clash 規則補漏與發布驗證。
-最新完整報告保存在 `~/Library/Logs/SyncnextPluginSmoke/syncnextPlugin_all_plugin_test_runs/`。
+在 `~/Library/Logs/SyncnextPluginSmoke/` 下分別檢查正式來源的 `syncnextPlugin_all_plugin_test_runs/`
+和 HD.Rip 的 `syncnextPlugin_hdrip_test_runs/`。每份都有第 5 節所列的 latest 檔案。
+一份訂閱失敗時仍執行另一份。報告過期、來源不符、HD.Rip 入口缺漏或每台未恰有一個
+player 案例時，每日入口回傳非零。已執行但失敗的頻道保留在原報告，依第 4 節處理。
+修改每日入口時執行 `node --test tools/smoke-daily-subscriptions.test.mjs`。
 
 本機排程使用 `--strict-probe`：player/media probe 未通過，該 player case 就計入 fail。
 每日入口用 `--media-probe-x25519-origins` 指定韓劇網的 `cdn.yzzy31-play.com`、
@@ -253,7 +260,7 @@ syncnextPlugin_all_plugin_test_runs/invalid_sources_latest.*
 
 規則：
 
-- 第 3.2 節每日排程使用 `~/Library/Logs/SyncnextPluginSmoke/`，只更新本機 latest 檔；repo 內既有報告為遷移前留存。
+- 第 3.3 節每日排程使用 `~/Library/Logs/SyncnextPluginSmoke/`，只更新本機 latest 檔；repo 內既有報告為遷移前留存。
 - 個人調試使用 `/tmp` 輸出；不要把生成結果留在 repo。
 - 只有明確要更新受版本控制的 smoke 摘要時，才使用 `--update-readme=README.md`；其更新範圍僅限 README 的 `AUTO-SMOKE-STATUS` 區塊。
 - README 只保留摘要；逐插件 HTTP、搜尋與播放診斷以 `latest.*` 和時間戳報告為準。
