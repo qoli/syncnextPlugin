@@ -120,8 +120,9 @@ CDN 和授權可達性分別受各自的網路出口影響。實機驗收流程�
 [ViuTV live Debug case](../Syncnext/Docs/Reference/app_logging.md#直播插件驗收debug)。
 
 HD.Rip 的六個入口共用 `node plugin_hdrip/node_test_hdrip.js`。fixture 檢查每台恰好
-出現在一個入口和一個父分組，平面清單與分組一致，並驗證取流行為。可用
-`--live-channel-ids=114,52,181,136,84,48,54` 限定實際取流的台，分組清單仍完整載入。
+出現在一個入口和一個父分組，平面清單與分組一致，並驗證重新編號、重名、離線、串流啟動與逾時。可用
+`--live-channel-ids=114,189,181,136,84,48,58` 指定六個入口的預設台及臺視綜合。
+這些是插件本地 ID。分組清單仍完整載入。HLS 可達後，須另以書房電視確認實際解碼和切台。
 選中的每個直播插件須至少包含一個指定 ID。省略此參數時會逐台探測。
 
 ### 3.2 Managed challenge Smoke

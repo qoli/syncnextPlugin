@@ -6,30 +6,37 @@ const HDRIP_GROUPS = [
     channels: [
       { id: "66", title: "東森電影" },
       { id: "135", title: "緯來電影" },
-      { id: "36", title: "天映頻道（來源 36）" },
-      { id: "352", title: "天映頻道（來源 352）" },
-      { id: "37", title: "天映經典" },
-      { id: "32", title: "龍祥時代電影臺（來源 32）" },
-      { id: "103", title: "龍祥時代電影臺（來源 103）" },
+      { id: "36", title: "天映頻道" },
+      { id: "37", title: "天映經典", name: "天映經典頻道" },
+      { id: "32", title: "龍祥時代電影臺", name: "龍祥電影" },
       { id: "104", title: "美亞電影臺" },
-      { id: "431", title: "CCTV-6" }
+      { id: "431", title: "CCTV-6", name: "CCTV6電影" },
+      { id: "789", title: "Now爆谷(粵)" },
+      { id: "790", title: "Now星影(粵)" },
+      { id: "791", title: "Now星影(國)" },
+      { id: "792", title: "Now爆谷(國)" },
+      { id: "870", title: "龍華電影" },
+      { id: "916", title: "邵氏电影" },
+      { id: "966", title: "中国电影" },
+      { id: "1036", title: "CHC动作电影" }
     ]
   },
   {
     id: "international-movies",
     title: "國際電影",
     channels: [
-      { id: "84", title: "HBO" },
-      { id: "85", title: "HBO 強檔鉅獻（來源 85）" },
-      { id: "308", title: "HBO 強檔鉅獻（來源 308）" },
-      { id: "219", title: "HBO Malaysia" },
-      { id: "81", title: "HBO 家庭" },
-      { id: "43", title: "CINEMAX 電影臺" },
-      { id: "184", title: "好萊塢電影臺" },
-      { id: "299", title: "CATCHPLAY 電影臺" },
+      { id: "84", title: "HBO", name: "HBO_HD" },
+      { id: "85", title: "HBO 強檔鉅獻", name: "HBOHits" },
+      { id: "81", title: "HBO 家庭", name: "HBO family" },
+      { id: "43", title: "CINEMAX 電影臺", name: "CINEMAX" },
+      { id: "184", title: "好萊塢電影臺", name: "好萊烏電影" },
+      { id: "299", title: "CATCHPLAY 電影臺", name: "CATCHPLAY電影" },
       { id: "69", title: "東森洋片" },
-      { id: "337", title: "tvN Movies" },
-      { id: "339", title: "Studio Universal" }
+      { id: "865", title: "龍華洋片" },
+      { id: "902", title: "amc電影" },
+      { id: "905", title: "KIX電影" },
+      { id: "982", title: "CinemaWorld" },
+      { id: "1281", title: "star movies" }
     ]
   },
   {
@@ -38,24 +45,31 @@ const HDRIP_GROUPS = [
     channels: [
       { id: "12", title: "八大戲劇" },
       { id: "65", title: "東森戲劇" },
-      { id: "72", title: "EYETV戲劇" },
       { id: "98", title: "龍華偶像" },
       { id: "191", title: "龍華戲劇" },
-      { id: "230", title: "無綫星河頻道" },
-      { id: "433", title: "CCTV-8" }
+      { id: "808", title: "TVB星河(粵)" },
+      { id: "809", title: "TVB星河(國)" },
+      { id: "433", title: "CCTV-8", name: "CCTV8電視劇" },
+      { id: "859", title: "靖天戲劇" },
+      { id: "874", title: "民視影劇" },
+      { id: "884", title: "三立戲劇" },
+      { id: "895", title: "緯來戲劇" },
+      { id: "900", title: "公視戲劇" },
+      { id: "901", title: "台灣戲劇" },
+      { id: "1270", title: "Now 華劇臺" }
     ]
   },
   {
     id: "international-series",
     title: "國際劇集",
     channels: [
-      { id: "86", title: "HBO 原創" },
-      { id: "8", title: "AXN臺灣" },
-      { id: "331", title: "AXN" },
+      { id: "86", title: "HBO 原創", name: "HBOSignature" },
       { id: "134", title: "緯來日本" },
-      { id: "249", title: "Astro Daebak" },
-      { id: "217", title: "Astro Citra" },
-      { id: "240", title: "Drama Sangat" }
+      { id: "862", title: "靖天日本" },
+      { id: "866", title: "龍華日韓" },
+      { id: "1115", title: "愛爾達日韓" },
+      { id: "1140", title: "Warner TV" },
+      { id: "1269", title: "Viu劇集" }
     ]
   }
 ];

@@ -7,12 +7,12 @@ const vm = require("node:vm");
 const config = require("./config.json");
 const script = fs.readFileSync(path.join(__dirname, "app.js"), "utf8");
 const plugins = {
-  plugin_hdrip: ["114", 70],
-  plugin_hdrip_news: ["181", 35],
-  plugin_hdrip_sports: ["136", 20],
-  plugin_hdrip_movies: ["84", 34],
-  plugin_hdrip_lifestyle: ["48", 24],
-  plugin_hdrip_learning: ["54", 30]
+  plugin_hdrip: ["114", 78],
+  plugin_hdrip_news: ["181", 41],
+  plugin_hdrip_sports: ["136", 51],
+  plugin_hdrip_movies: ["84", 48],
+  plugin_hdrip_lifestyle: ["48", 39],
+  plugin_hdrip_learning: ["58", 42]
 };
 
 function fixture(responses = [], plugin = "plugin_hdrip") {
@@ -20,7 +20,10 @@ function fixture(responses = [], plugin = "plugin_hdrip") {
   const manifest = require(path.join(directory, "config.json"));
   const requests = [];
   let result;
+  let now = 0;
   const context = vm.createContext({
+    Date: { now: () => now },
+    setTimeout(callback, delay) { now += delay; callback(); },
     __syncnextPrimaryHost: manifest.host,
     $http: {
       fetch: async request => {
@@ -38,6 +41,7 @@ function fixture(responses = [], plugin = "plugin_hdrip") {
   }
   return {
     manifest,
+    names: vm.runInContext("HDRIP_CHANNELS.map(c => c.name ?? c.title)", context),
     requests,
     channels: () => JSON.parse(JSON.stringify(context[manifest.live.javascript]())),
     async select(channelID) {
@@ -50,8 +54,10 @@ function fixture(responses = [], plugin = "plugin_hdrip") {
 
 test("six independent live entries partition the catalog and retain the flat payload", () => {
   const allIDs = [];
+  const names = [];
   for (const [plugin, [defaultID, count]] of Object.entries(plugins)) {
-    const { manifest, channels } = fixture([], plugin);
+    const { manifest, channels, names: upstream } = fixture([], plugin);
+    names.push(...upstream);
     const lineup = channels();
     assert.equal(manifest.type, "live");
     assert.equal(lineup.defaultChannelId, defaultID);
@@ -67,56 +73,68 @@ test("six independent live entries partition the catalog and retain the flat pay
     allIDs.push(...flatIDs);
     assert.equal(fs.readFileSync(path.join(__dirname, "..", plugin, "app.js"), "utf8"), script);
   }
-  assert.equal(allIDs.length, 213);
+  assert.equal(new Set(names).size, allIDs.length);
+  assert.equal(allIDs.length, 299);
   assert.equal(new Set(allIDs).size, allIDs.length);
 });
 
-test("each selection signs a fresh URL and uses the session for playback", async () => {
-  const channels = ["114", "52", "115", "114"];
+const json = value => ({ statusCode: 200, body: JSON.stringify(value) });
+const rthk = { name: "RTHK31", id: 957, ok: 1 };
+const catalog = json({ channels: [rthk] });
+const session = { statusCode: 200, headers: { "set-cookie": "hdrip_s=fixture; Secure" } };
+const url = `${config.host}/stream/rthk/playlist.m3u8?e=1&s=fixture`;
+const playback = json({ name: rthk.name, url });
+const starting = json({ s: "starting" });
+const buffering = json({ s: "live", segs: 1 });
+const live = json({ s: "live", segs: 4 });
+const playlist = { statusCode: 200, body: "#EXTM3U\n#EXTINF:10,\nsegment.ts\n" };
+
+test("saved selections follow renumbering and wait for segments before reading HLS", async () => {
   const setCookie = "hdrip_s=fixture; Expires=Wed, 23 Dec 2026 16:24:58 GMT; Secure; HttpOnly";
-  const headerShapes = [{ "Set-Cookie": setCookie }, { "set-cookie": ["other=fixture; Path=/", setCookie] }];
-  for (const headers of headerShapes) {
-    const streams = channels.map((id, index) => `${config.host}/stream/channel-${id}/playlist.m3u8?e=1&s=fixture-${index}`);
+  for (const headers of [{ "Set-Cookie": setCookie }, { "set-cookie": ["other=fixture; Path=/", setCookie] }]) {
+    const secondURL = url + "2";
     const { requests, select } = fixture([
-      { statusCode: 200, headers },
-      ...streams.flatMap(url => [
-        { statusCode: 200, body: JSON.stringify({ url }) },
-        { statusCode: 200, body: "#EXTM3U\n#EXTINF:10,\nsegment.ts\n" }
-      ])
+      catalog, { statusCode: 200, headers }, playback, starting, buffering, live, playlist,
+      json({ channels: [{ ...rthk, id: 2026 }], offline_ids: [957] }),
+      json({ name: rthk.name, url: secondURL }), live, playlist
     ]);
-    let userAgent;
-    for (const [index, id] of channels.entries()) {
-      const { playback } = await select(id);
+    for (const [id, stream] of [[957, url], [2026, secondURL]]) {
+      const { playback: result } = await select("114");
       const page = `${config.host}/?ch=${id}`;
-      if (index === 0) {
-        const session = requests.shift();
-        assert.equal(session.url, page);
-        userAgent = session.headers["User-Agent"];
-      }
-      const [resolve, hls] = requests.splice(0);
-      assert.equal(resolve.url, `${config.host}/api/play.php?id=${id}`);
-      assert.equal(hls.url, streams[index]);
-      assert.equal(playback.url, hls.url);
-      assert.deepEqual(playback.headers, { "User-Agent": userAgent, Referer: page, Cookie: "hdrip_s=fixture" });
-      assert.deepEqual({ ...resolve.headers }, playback.headers);
-      assert.deepEqual({ ...hls.headers }, playback.headers);
+      assert.equal(requests.shift().url, `${config.host}/api/config.php`);
+      if (id === 957) assert.equal(requests.shift().url, page);
+      const stateURL = `${config.host}/api/stream-state.php?id=${id}`;
+      assert.deepEqual(requests.map(r => r.url), [
+        `${config.host}/api/play.php?id=${id}`, ...(id === 957 ? [stateURL, stateURL] : []), stateURL, stream
+      ]);
+      assert.equal(result.url, stream);
+      assert.deepEqual(result.headers, { "User-Agent": "Syncnext", Referer: page, Cookie: "hdrip_s=fixture" });
+      for (const request of requests.splice(0)) assert.deepEqual({ ...request.headers }, result.headers);
     }
   }
 });
 
-test("unlisted channels, denied sessions and invalid playlists fail explicitly", async () => {
-  const session = { statusCode: 200, headers: { "set-cookie": "hdrip_s=fixture; Secure" } };
-  const playback = url => ({ statusCode: 200, body: JSON.stringify({ url }) });
+test("missing, ambiguous or offline channels and invalid streams fail explicitly", async () => {
   const scenarios = [
-    ["unknown", [], 0, /未收錄/],
-    ["181", [], 0, /未收錄/],
-    ["114", [{ statusCode: 403 }], 1, /HTTP 403/],
-    ["114", [{ statusCode: 200 }], 1, /未建立/],
-    ["114", [session, { statusCode: 429 }], 2, /HTTP 429/],
-    ["114", [session, playback("https://example.test/stream/rthk/playlist.m3u8?e=1")], 2, /有效的直播播放網址/],
-    ["114", [session, playback(`${config.host}/stream/rthk/playlist.m3u8?e=1`), { statusCode: 200, body: "<html>denied</html>" }], 3, /清單目前無法讀取/]
+    ["unknown", [], /未收錄/],
+    ["181", [], /未收錄/],
+    ["114", [{ statusCode: 503 }], /HTTP 503/],
+    ["114", [json({ channels: [{ ...rthk, name: "RTHK32" }] })], /下架/],
+    ["114", [json({ channels: [rthk, { ...rthk, id: 999 }] })], /重複/],
+    ["114", [json({ channels: [rthk], offline_ids: [957] })], /離線/],
+    ["114", [catalog, { statusCode: 403 }], /HTTP 403/],
+    ["114", [catalog, { statusCode: 200 }], /未建立/],
+    ["114", [catalog, session, { statusCode: 429 }], /HTTP 429/],
+    ["114", [catalog, session, json({ name: "RTHK32", url })], /有效的直播播放網址/],
+    ["114", [catalog, session, json({ name: rthk.name, url: "https://example.test/stream/rthk/playlist.m3u8?e=1" })], /有效的直播播放網址/],
+    ["114", [catalog, session, playback, json({ s: "dead" })], /無法提供直播/],
+    ["114", [catalog, session, playback, json({ s: "unsupported" })], /無法提供直播/],
+    ["114", [catalog, session, playback, { statusCode: 503 }], /HTTP 503/],
+    ["114", [catalog, session, playback, ...Array(10).fill(starting)], /逾時/],
+    ["114", [catalog, session, playback, live, { statusCode: 200, body: "#EXTM3U\n" }], /清單目前無法讀取/]
   ];
-  for (const [id, responses, count, reason] of scenarios) {
+  for (const [id, responses, reason] of scenarios) {
+    const count = responses.length;
     const { requests, select } = fixture(responses);
     assert.match((await select(id)).reason, reason);
     assert.equal(requests.length, count);

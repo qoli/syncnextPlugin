@@ -74,8 +74,13 @@ function Channels() {
 已支援直播的舊版 App 會讀取原有的 `defaultChannelId` 和 `channels`，以平面選單顯示。
 
 [HD.Rip 綜合](plugin_hdrip/config.json) 示範分組。HD.Rip 依內容拆成六個獨立插件，
-各自從 `lineup.js` 的分組目錄產生平面清單和 `groups`。目錄依公開頻道清單人工分類，
-更新目錄時保留上游頻道 ID。修改共用取流程式時同步六份 `app.js`，並重算各自的資源 Hash。
+各自從 `lineup.js` 的分組目錄產生平面清單和 `groups`。選台記錄使用固定的本地 ID。
+`Player` 每次以 `name`（未指定時使用 `title`）精確比對 `/api/config.php` 的公開台名，
+只接受唯一且在線的頻道，並用當次的上游 ID 取得播放網址。上游重新編號時不要更改本地 ID。
+取址後等待 `/api/stream-state.php` 回報直播就緒及至少四段媒體，再讀取 HLS 清單。
+修改共用取流程式時同步六份 `app.js`，並重算各自的資源 Hash。
+插件可獨立更新。部分 TS 片段的 PTS／DTS 標記有誤，Syncnext 端的相容性改善可提高這些頻道的播放成功率。
+驗收見 [App 直播插件](../Syncnext/Docs/Reference/app_logging.md#直播插件驗收debug)。
 
 直播的 `Player(channelID)` 以 `$next.toPlayerByJSON(JSON.stringify(result))` 交回
 單一 `{ url, headers, drm? }`，以 `$next.emptyView(message)` 交回可顯示的來源失敗。
