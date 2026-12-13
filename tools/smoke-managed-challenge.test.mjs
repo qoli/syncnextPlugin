@@ -8,21 +8,24 @@ import test from "node:test";
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 const runnerPath = path.join(repositoryRoot, "node_test_all_plugins.js");
 
-async function fixture(status) {
+async function fixture(status, catalogStatus) {
+  const plugin = catalogStatus ? "plugin_czzy" : "plugin_fixture";
+  const catalog = catalogStatus ? "https://www.4kcz.com" : "https://fixture.invalid";
+  const canary = catalogStatus ? "https://czzy.top" : catalog;
   const root = await mkdtemp(path.join(tmpdir(), "syncnext-managed-smoke-"));
   const pluginRoot = path.join(root, "plugins");
-  const pluginDir = path.join(pluginRoot, "plugin_fixture");
+  const pluginDir = path.join(pluginRoot, plugin);
   const outputDir = path.join(root, "output");
   await mkdir(pluginDir, { recursive: true });
 
   await writeFile(path.join(pluginDir, "config.json"), JSON.stringify({
     name: "managed-fixture",
-    host: "https://fixture.invalid",
-    hosts: ["https://fixture.invalid"],
+    host: catalog,
+    hosts: [...new Set([catalog, canary])],
     challenge: { schema: 1, mode: "managed", scope: "hosts" },
     files: ["app.js"],
-    pages: [{ key: "index", title: "Index", url: "https://fixture.invalid/list", javascript: "buildMedias" }],
-    search: { url: "https://fixture.invalid/search?q=${keyword}", javascript: "Search", smokeKeyword: "fixture" },
+    pages: [{ key: "index", title: "Index", url: catalog + "/list", javascript: "buildMedias" }],
+    search: { url: catalog + "/search?q=${keyword}", javascript: "Search", smokeKeyword: "fixture" },
     episodes: { javascript: "Episodes" },
     player: { javascript: "Player" },
   }, null, 2));
@@ -36,41 +39,49 @@ function requireAdapter(url, callback) {
 }
 function buildMedias(url) {
   requireAdapter(url, function () {
-    $next.toMedias(JSON.stringify([{ id: "fixture", title: "Fixture", detailURLString: "https://fixture.invalid/detail" }]));
+    $next.toMedias(JSON.stringify([{ id: "fixture", title: "Fixture", detailURLString: "${catalog}/detail" }]));
   });
 }
 function Search(url) {
   requireAdapter(url, function () {
-    $next.toSearchMedias(JSON.stringify([{ id: "fixture", title: "Fixture", detailURLString: "https://fixture.invalid/detail" }]));
+    $next.toSearchMedias(JSON.stringify([{ id: "fixture", title: "Fixture", detailURLString: "${catalog}/detail" }]));
   });
 }
 function Episodes(url) {
   requireAdapter(url, function () {
-    $next.toEpisodes(JSON.stringify([{ id: "episode", title: "Episode", episodeDetailURL: "https://fixture.invalid/episode" }]));
+    $next.toEpisodes(JSON.stringify([{ id: "episode", title: "Episode", episodeDetailURL: "${catalog}/episode" }]));
   });
 }
 function Player(url) {
-  requireAdapter(url, function () { $next.toPlayer("https://fixture.invalid/video.m3u8"); });
+  requireAdapter(url, function () { $next.toPlayer("${catalog}/video.m3u8"); });
 }
 `);
 
   const adapterPath = path.join(root, "adapter.mjs");
   await writeFile(adapterPath, `
-export async function createChallengeAdapter() {
-  const state = ${JSON.stringify(status)};
+export async function createChallengeAdapter({ config, expectedFamily }) {
+  const state = expectedFamily === "dynamic-encryption"
+    ? ${JSON.stringify(catalogStatus)} : ${JSON.stringify(status)};
+  let requested = false;
   return {
-    handles(url) { return new URL(url).origin === "https://fixture.invalid"; },
+    handles(url) { return config.hosts.includes(new URL(url).origin); },
     async request(input) {
+      requested = true;
+      const isCatalog = new URL(input.url).origin === "https://www.4kcz.com";
+      if (expectedFamily !== (isCatalog ? "dynamic-encryption" : "safeline")) {
+        throw new Error("unexpected challenge family");
+      }
       return { status: 200, statusCode: 200, headers: { "content-type": "text/html" }, body: "adapter-ok", url: input.url };
     },
     snapshot() {
+      if (!requested) return { managed: true, status: "not-observed", observed: 0, exercised: 0, failed: 0, families: [], lastFailure: "" };
       return {
         managed: true,
         status: state,
         observed: state === "not-observed" ? 0 : 1,
         exercised: state === "exercised" ? 1 : 0,
         failed: state === "failed" ? 1 : 0,
-        families: state === "not-observed" ? [] : ["safeline"],
+        families: state === "not-observed" ? [] : [expectedFamily],
         lastFailure: state === "failed" ? "VERIFY_API_FAILED" : "",
       };
     },
@@ -81,10 +92,10 @@ export async function createChallengeAdapter() {
   const targetsPath = path.join(root, "targets.json");
   await writeFile(targetsPath, JSON.stringify({
     schema: 1,
-    targets: [{ plugin: "plugin_fixture", url: "https://fixture.invalid/challenge", expectedFamily: "safeline", minimumBodyBytes: 1 }],
+    targets: [{ plugin, url: canary + "/challenge", expectedFamily: "safeline", minimumBodyBytes: 1 }],
   }));
 
-  return { root, pluginRoot, outputDir, adapterPath, targetsPath };
+  return { root, plugin, pluginRoot, outputDir, adapterPath, targetsPath };
 }
 
 async function runSmoke(paths, includeAdapter = true) {
@@ -92,7 +103,7 @@ async function runSmoke(paths, includeAdapter = true) {
     runnerPath,
     `--plugin-root=${paths.pluginRoot}`,
     `--output-dir=${paths.outputDir}`,
-    "--only=plugin_fixture",
+    `--only=${paths.plugin}`,
     "--history-mode=latest-only",
     "--smoke-fail-exit=availability",
     "--require-managed-challenge",
@@ -153,4 +164,26 @@ test("challenge failure cannot be hidden by a successful plugin journey", async 
   assert.equal(result.report.plugins[0].availability, "usable");
   assert.equal(result.report.plugins[0].challenge.status, "failed");
   assert.equal(result.report.plugins[0].challenge.lastFailure, "VERIFY_API_FAILED");
+});
+
+test("czzy keeps separate family checks for the canary and catalog", async () => {
+  const result = await runSmoke(await fixture("exercised", "exercised"));
+  assert.equal(result.code, 0, result.stderr || result.stdout);
+  const plugin = result.report.plugins[0];
+  assert.equal(plugin.availability, "usable");
+  assert.deepEqual(plugin.challenge.families, ["dynamic-encryption", "safeline"]);
+  assert.equal(plugin.challenge.exercised, 2);
+  assert.equal(plugin.challenge.failed, 0);
+});
+
+test("czzy fails the gate when either origin records a challenge failure", async () => {
+  for (const states of [["failed", "exercised"], ["exercised", "failed"]]) {
+    const result = await runSmoke(await fixture(...states));
+    assert.equal(result.code, 1);
+    const plugin = result.report.plugins[0];
+    assert.equal(plugin.availability, "usable");
+    assert.equal(plugin.challenge.status, "failed");
+    assert.equal(plugin.challenge.failed, 1);
+    assert.equal(plugin.challenge.lastFailure, "VERIFY_API_FAILED");
+  }
 });

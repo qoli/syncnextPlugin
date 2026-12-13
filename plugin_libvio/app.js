@@ -1140,9 +1140,45 @@ function stripTags(text) {
     .trim();
 }
 
+function onlinePlaylistGroups(panel) {
+  var groups = [];
+  var tabs = tXml.filter([panel], function (node) {
+    return nodeHasClass(node, "detail-source-tab");
+  });
+  var panes = tXml.filter([panel], function (node) {
+    return nodeHasClass(node, "detail-source-pane");
+  });
+
+  // Keep the site's tab order even when the panes appear in a different order.
+  tabs.forEach(function (tab) {
+    var sid = tab.attributes["data-sid"];
+    var title = nodeText(tab);
+    if (!sid || !title || isUnsupportedSourceTitle(title)) return;
+    var matches = panes.filter(function (pane) {
+      return pane.attributes["data-sid"] === sid;
+    });
+    if (matches.length !== 1) return;
+    var list = findFirstNodeByClass(matches[0], "stui-content__playlist");
+    if (!list) return;
+    var episodes = [];
+    tXml.filter([list], function (node) {
+      return node.tagName === "a" && node.attributes.href;
+    }).forEach(function (link) {
+      var href = buildURL(link.attributes.href);
+      if (href.indexOf(BASE_URL + "/w/") !== 0 && href.indexOf(BASE_URL + "/play/") !== 0) return;
+      episodes.push({ href: href, title: nodeText(link) || href });
+    });
+    if (episodes.length) groups.push({ title: title, episodes: episodes });
+  });
+  return groups;
+}
+
 function extractPlayablePlaylistGroups(body) {
   var groups = [];
   var html = String(body || "");
+  var panel = tXml.getElementById(html, "js-online-playlist");
+  if (panel) return onlinePlaylistGroups(panel);
+
   var blockPattern =
     /<div\b[^>]*class=["'][^"']*\b(?:stui-vodlist__head|panel-head)\b[^"']*["'][^>]*>[\s\S]*?<h3[^>]*>([\s\S]*?)<\/h3>[\s\S]*?<\/div>\s*<ul\b[^>]*class=["'][^"']*\bstui-content__playlist\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/gi;
   var blockMatch;

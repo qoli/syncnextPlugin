@@ -27,6 +27,7 @@ async function episodes(statusCode, body) {
       emptyView(message) { calls.push(["empty", message]); },
     },
   });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "txml.js"), "utf8"), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, "app.js"), "utf8"), context);
   context.Episodes(detailURL);
   await new Promise(resolve => setImmediate(resolve));
@@ -66,6 +67,32 @@ async function main() {
   assert.deepEqual(JSON.parse(decodeURIComponent(episode.episodeDetailURL.slice(prefix.length))), {
     sources: [{ source: "BD播放", title: "第1集", href: episodeURL }],
   });
+  // The online panel ties separate buttons and panes together by data-sid.
+  const pane = (sid, href) => `<div class="detail-source-pane" data-sid="${sid}">
+    <ul class="stui-content__playlist clearfix"><li><a href="${href}">第01集</a></li></ul></div>`;
+  const tabbed = `<a href="/w/poster.html">Poster</a>
+    <div id="js-online-playlist" style="display:none;">
+      <div class="detail-source-tabs">
+        <button class="detail-source-tab" data-sid="3">BD5播放</button>
+        <button class="detail-source-tab" data-sid="4">HD5播放</button>
+        <button class="detail-source-tab" data-sid="5">夸克网盘</button>
+      </div>
+      <div class="detail-source-panes">
+        ${pane(4, "/w/fixture-4-1.html")}${pane(3, "/w/fixture-3-1.html")}
+        ${pane(5, "/w/unsupported.html")}${pane(6, "/w/unmatched.html")}
+      </div>
+    </div>
+    <div id="js-netdisk-card">${pane(3, "/w/excluded.html")}</div>`;
+  const online = await episodes(200, tabbed);
+  assert.equal(online.length, 1);
+  assert.equal(online[0][0], "episodes");
+  assert.equal(online[0][1].length, 1);
+  const first = online[0][1][0];
+  assert.equal(first.id, "https://libviobd.com/w/fixture-3-1.html");
+  assert.deepEqual(JSON.parse(decodeURIComponent(first.episodeDetailURL.slice(prefix.length))).sources, [
+    { source: "BD5播放", title: "第01集", href: first.id },
+    { source: "HD5播放", title: "第01集", href: "https://libviobd.com/w/fixture-4-1.html" },
+  ]);
   console.log("plugin_libvio episode HTTP status and content contracts passed");
 }
 

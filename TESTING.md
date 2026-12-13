@@ -152,6 +152,11 @@ node node_test_all_plugins.js \
 - `challenge.status`：`exercised`、`not-observed` 或 `failed`。沒有觀察到 challenge 不等於插件
   不可用；solver、cookie、verify 或 challenge retry 失敗則保持獨立紅燈。
 
+廠長資源的 canary（`https://czzy.top`）依 registry 驗證 `safeline`。
+已宣告的目錄站 `https://www.4kcz.com` 使用同一套 adapter，獨立驗證
+`dynamic-encryption`。依請求 origin 預先選定 session，不在失敗後切換。
+報告合計兩站的觀察與失敗次數，任一站驗證失敗都會使 challenge gate 失敗。
+
 CI gate 另外要求已設定的 search 至少成功一次。任何播放樣本自身為網盤限定或空來源會留在
 case 明細，但只要另有實際播放 journey 成功，不會把整個插件誤判為不可用。
 

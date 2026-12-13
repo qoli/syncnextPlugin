@@ -189,6 +189,44 @@ async function loadChallengeAdapterFactory(modulePath) {
   return module.createChallengeAdapter;
 }
 
+// The registry canary and the site's catalog use different challenge families.
+// Dispatch by the declared origin before I/O. Never retry with a different family.
+async function createPluginChallengeAdapter(factory, settings, targetURL) {
+  const primary = await factory(settings);
+  const catalog = "https://www.4kcz.com";
+  if (settings.pluginFolder !== "plugin_czzy" || settings.expectedFamily !== "safeline" ||
+      safeParseURL(targetURL)?.origin !== "https://czzy.top" || !primary.handles(catalog)) {
+    return primary;
+  }
+  const dynamic = await factory({
+    ...settings,
+    config: { ...settings.config, host: catalog, hosts: [catalog] },
+    expectedFamily: "dynamic-encryption",
+  });
+  return {
+    handles: (url) => primary.handles(url),
+    request(input) {
+      const session = safeParseURL(input.url)?.origin === catalog ? dynamic : primary;
+      return session.request(input);
+    },
+    snapshot() {
+      const a = primary.snapshot();
+      const b = dynamic.snapshot();
+      const failed = a.failed + b.failed;
+      const exercised = a.exercised + b.exercised;
+      return {
+        managed: true,
+        observed: a.observed + b.observed,
+        exercised,
+        failed,
+        status: failed ? "failed" : exercised ? "exercised" : "not-observed",
+        families: [...new Set([...a.families, ...b.families])].sort(),
+        lastFailure: b.lastFailure || a.lastFailure,
+      };
+    },
+  };
+}
+
 async function loadChallengeTargets(filePath) {
   const value = String(filePath || "").trim();
   if (!value) return new Map();
@@ -1845,14 +1883,14 @@ async function runSinglePlugin(pluginEntry, index, options, logger) {
         if (!challengeTarget) {
           throw new Error(`managed challenge target is missing: ${pluginReport.pluginFolder}`);
         }
-        challengeAdapter = await options.challengeAdapterFactory({
+        challengeAdapter = await createPluginChallengeAdapter(options.challengeAdapterFactory, {
           pluginFolder: pluginReport.pluginFolder,
           config: source.config,
           corePath: options.challengeCoreWasm,
           calculatorPath: options.challengeCalculatorWasm,
           expectedFamily: challengeTarget.expectedFamily,
           timeoutMs: options.requestTimeoutMs,
-        });
+        }, challengeTarget.url);
       }
     }
     runtime = createPluginRuntime(source, options, logger, challengeAdapter);
