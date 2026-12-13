@@ -109,7 +109,8 @@ node node_test_all_plugins.js \
 
 ### 3.1 直播插件
 
-對 `type: "live"`，runner 使用宣告的 `host`，執行 `live.javascript` 取得頻道清單，
+手動播放測試對 `type: "live"` 使用下列流程。每日 HD.Rip 僅執行第 3.3 節的結構檢查。
+runner 使用宣告的 `host`，執行 `live.javascript` 取得頻道清單，
 再用每個頻道 ID 分別執行 `player.javascript`。每個頻道都驗證播放 JSON、HLS 主／媒體
 清單與一段媒體資料。FairPlay 另外驗證憑證可達和授權欄位格式，真正的 SPC／CKC 交換
 與首幀則由 Syncnext tvOS 驗收。報告只記錄操作結果和去除路徑／參數的 HTTP 診斷。
@@ -184,10 +185,10 @@ App 端 `YouTubeProxyPoC` case 的 `--youtube-proxy-packaged=1` 走完整插件�
 一般 smoke 已從 public GitHub Actions 遷移至 Codex 定時任務，每日於 **08:00（Asia/Shanghai）**
 在建立任務的本聊天使用 macOS 本機執行。本機網路是此 smoke 的
 預期執行環境。共用 core 建置與 target discovery 成功後，依序執行兩份公開訂閱表，
-兩輪使用相同的 adapter、WASI core、strict probe 與 managed challenge 要求，不設排除名單。
+正式訂閱使用共用 adapter、WASI core、strict probe 與 managed challenge 要求，不設排除名單。
 
 - 正式 [sourcesv3.json](https://raw.githubusercontent.com/qoli/syncnext-api/refs/heads/main/sourcesv3.json) 的全部插件，包含 `plugin_czzy`、`plugin_libvio`、`plugin_gimy`。
-- HD.Rip 獨立 [sources.json](https://raw.githubusercontent.com/qoli/syncnextPlugin/refs/heads/main/plugin_hdrip/sources.json) 的全部入口。依第 3.1 節逐台驗證，不傳 `--live-channel-ids`。以 repo 的 `plugin_hdrip/sources.json` 核對入口，實際測試使用公開訂閱與公開插件。
+- HD.Rip 獨立 [sources.json](https://raw.githubusercontent.com/qoli/syncnextPlugin/refs/heads/main/plugin_hdrip/sources.json) 的全部入口。只執行 `tools/check-hdrip-structure.mjs`。核對本地與公開訂閱的六個入口、config、腳本內容與快取雜湊，確認 Channels 與 Player 宣告。離線執行 Channels，驗證預設台、頻道 ID 唯一性、分組及其順序。每日不呼叫 Player，不測試 HLS 或媒體片段。
 
 本機入口是 `tools/run-subscription-smoke.mjs`，使用目前 Node 執行檔（已驗證 Node 26）。
 在新的 checkout 先跑 `npm ci --include=dev`，安裝 lock 指定的 smoke 工具依賴。
@@ -208,14 +209,15 @@ npm run smoke:daily
 ```
 
 腳本只執行單次 smoke。每日排程使用 Codex 的本聊天定時任務，由 Codex 管理時間、啟用及停用。
-每次任務確認報告是本輪產物，核對案例、插件可用性和 challenge 結果。
+每次任務確認兩份報告是本輪產物。正式來源核對案例、插件可用性和 challenge 結果，HD.Rip 核對結構檢查結果。
 沒有問題時立即安靜結束，不啟動其他維護、修復或發布工作；有問題時依
 [MAINTENANCE.md §5.1](./MAINTENANCE.md#51-codex-每日自動維護) 執行完整的確認、修復、驗證與發布；
 疑似上游／地域限制時，包含本機多出口比較、實際分流查核及有證據的 Clash 規則補漏與發布驗證。
 在 `~/Library/Logs/SyncnextPluginSmoke/` 下分別檢查正式來源的 `syncnextPlugin_all_plugin_test_runs/`
-和 HD.Rip 的 `syncnextPlugin_hdrip_test_runs/`。每份都有第 5 節所列的 latest 檔案。
-一份訂閱失敗時仍執行另一份。報告過期、來源不符、HD.Rip 入口缺漏或每台未恰有一個
-player 案例時，每日入口回傳非零。已執行但失敗的頻道保留在原報告，依第 4 節處理。
+和 HD.Rip 的 `syncnextPlugin_hdrip_test_runs/`。HD.Rip 的 `latest.json` 標記
+`scope: "structure-only"` 與 `playbackTested: false`，另有 `latest.log`、`latest.summary.log`。
+一份訂閱失敗時仍執行另一份。報告過期、來源不符、HD.Rip 入口缺漏或結構驗證失敗
+都使每日入口回傳非零。結構通過不代表直播可用。
 修改每日入口時執行 `node --test tools/smoke-daily-subscriptions.test.mjs`。
 
 本機排程使用 `--strict-probe`：player/media probe 未通過，該 player case 就計入 fail。
