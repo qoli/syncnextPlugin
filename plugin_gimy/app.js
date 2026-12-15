@@ -98,7 +98,7 @@ function parseCover(attributes) {
   return buildURL(getAttribute(attributes, 'src'));
 }
 
-function classText(fragment, className) {
+function classContent(fragment, className) {
   const matched = String(fragment || '').match(
     new RegExp(
       '<([a-z0-9]+)\\b[^>]*class\\s*=\\s*(["\\\'])[^"\\\']*\\b' +
@@ -107,7 +107,7 @@ function classText(fragment, className) {
       'i'
     )
   );
-  return matched && matched[3] ? stripTags(matched[3]) : '';
+  return matched && matched[3] ? matched[3] : '';
 }
 
 function firstTagAttributes(fragment, tagName) {
@@ -120,17 +120,20 @@ function firstTagAttributes(fragment, tagName) {
 function parseMedias(html) {
   const datas = [];
   const seen = {};
-  const card = /<a\b([^>]*\bclass\s*=\s*(?:"[^"]*\bposter\b[^"]*"|'[^']*\bposter\b[^']*')[^>]*)>([\s\S]*?)<\/a>/gi;
+  const card = /<(article|a)\b([^>]*\bclass\s*=\s*(?:"[^"]*\bposter\b[^"]*"|'[^']*\bposter\b[^']*')[^>]*)>([\s\S]*?)<\/\1>/gi;
   let matched;
 
   while ((matched = card.exec(html)) !== null) {
-    const attributes = matched[1];
-    const body = matched[2];
+    const body = matched[3];
+    const heading = classContent(body, 'poster__title');
+    const attributes = matched[1].toLowerCase() === 'article'
+      ? firstTagAttributes(heading, 'a')
+      : matched[2];
     const href = buildURL(getAttribute(attributes, 'href'));
     if (!/\/detail\/\d+\.html(?:$|[?#])/i.test(href) || seen[href]) continue;
 
     const imageAttributes = firstTagAttributes(body, 'img');
-    const title = classText(body, 'poster__title');
+    const title = stripTags(heading);
     if (!title) continue;
 
     seen[href] = true;
@@ -138,7 +141,7 @@ function parseMedias(html) {
       href,
       parseCover(imageAttributes),
       title,
-      classText(body, 'poster__status'),
+      stripTags(classContent(body, 'poster__status')),
       href
     ));
   }
@@ -166,14 +169,14 @@ function parseEpisodes(fragment) {
 
 function parseEpisodeCandidates(html) {
   const candidates = [];
-  const sourcePanel = /<div[^>]*class=["'][^"']*\broute-title\b[^"']*["'][^>]*>([\s\S]*?)<\/div>[\s\S]*?<div[^>]*class=["'][^"']*\bepisodes-route\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi;
+  const sourcePanel = /<(div|h3)\b[^>]*class=["'][^"']*\broute-title\b[^"']*["'][^>]*>([\s\S]*?)<\/\1>[\s\S]*?<div[^>]*class=["'][^"']*\bepisodes-route\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/gi;
   let matched;
 
   while ((matched = sourcePanel.exec(html)) !== null) {
-    const episodes = parseEpisodes(matched[2]);
+    const episodes = parseEpisodes(matched[3]);
     if (episodes.length === 0) continue;
     candidates.push({
-      source: stripTags(matched[1]),
+      source: stripTags(matched[2]),
       episodes: episodes,
     });
   }

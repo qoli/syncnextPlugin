@@ -11,6 +11,24 @@ const listHTML = `
     <h3 class="poster__title">榮耀</h3>
     <p class="poster__meta">主演甲,主演乙</p>
   </a>`;
+const articleHTML = `
+  <article class="poster">
+    <div class="poster__thumb">
+      <img src="/pic/cover.webp" alt="第二個信號">
+      <span class="poster__status">更新至04集</span>
+    </div>
+    <h3 class="poster__title"><a href="/detail/934809.html">第二個信號</a></h3>
+  </article>`;
+const routesHTML = `
+  <div class="eps-auto">
+    <div class="eps episodes-route is-open"><a href="/play/934809-7-1.html">第01集</a></div>
+  </div>
+  <div class="eps-all">
+    <h3 class="route-title">電光雲</h3>
+    <div class="eps episodes-route is-open"><a href="/play/934809-7-1.html">第01集</a></div>
+    <h3 class="route-title">曦光雲</h3>
+    <div class="eps episodes-route is-open"><a href="/play/934809-2-1.html">第01集</a></div>
+  </div>`;
 const detailHTML = `
   <div class="route-title">藍光線路 ᴴᴰ <span class="hd">HD</span></div>
   <div class="eps episodes-route is-open" data-route-sid="12">
@@ -29,6 +47,9 @@ const unboundPlayerHTML = `<script>var player_aaaa={"encrypt":0,"url":"https://m
 const legacyDetailHTML = `<div class="myui-panel"><h3 class="title">舊線路</h3><ul class="myui-content__list"><li><a href="/ep-100-1-1.html">第01集</a></li></ul></div>`;
 const responses = {
   'https://gimyai.tw/': listHTML,
+  'https://gimyai.tw/genre/2.html': articleHTML + articleHTML +
+    '<article class="poster"><a href="/detail/42.html">其他</a><h3 class="poster__title">無連結</h3></article>',
+  'https://gimyai.tw/detail/934809.html': routesHTML,
   'https://gimyai.tw/find/-------------.html?wd=榮耀': listHTML,
   'https://gimyai.tw/detail/426347.html': detailHTML,
   'https://gimyai.tw/play/426347-12-1.html': playerHTML,
@@ -113,6 +134,24 @@ function settle() {
   sandbox.Episodes('https://gimyai.tw/detail/legacy.html');
   await settle();
   assert.deepEqual(calls[7], ['empty', '未找到符合目前 Gimy 結構的播放線路']);
+
+  sandbox.buildMedias('https://gimyai.tw/genre/2.html', 'tv');
+  await settle();
+  assert.deepEqual(calls[8], ['medias', [{
+    id: 'https://gimyai.tw/detail/934809.html',
+    title: '第二個信號',
+    coverURLString: 'https://gimyai.tw/pic/cover.webp',
+    descriptionText: '更新至04集',
+    detailURLString: 'https://gimyai.tw/detail/934809.html',
+  }], 'tv']);
+
+  sandbox.Episodes(calls[8][1][0].detailURLString);
+  await settle();
+  assert.equal(calls[9][0], 'candidates');
+  assert.deepEqual(calls[9][1].map(item => [item.source, item.episodes[0].episodeDetailURL]), [
+    ['電光雲', 'https://gimyai.tw/play/934809-7-1.html'],
+    ['曦光雲', 'https://gimyai.tw/play/934809-2-1.html'],
+  ]);
 
   console.log('plugin_gimy contract tests passed');
 })().catch(function (error) {
