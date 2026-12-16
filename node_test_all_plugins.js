@@ -246,20 +246,25 @@ async function loadChallengeTargets(filePath) {
   return targets;
 }
 
-async function fetchWithTimeout(url, options, timeoutMs) {
+async function fetchWithTimeout(url, options, timeoutMs, consume) {
+  async function request(init) {
+    const response = await fetchImpl(url, init);
+    return consume ? consume(response) : response;
+  }
+
   const ms = toInt(timeoutMs, 20000);
   if (typeof AbortController === "function") {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), ms);
     try {
-      return await fetchImpl(url, Object.assign({}, options || {}, { signal: ac.signal }));
+      return await request(Object.assign({}, options || {}, { signal: ac.signal }));
     } finally {
       clearTimeout(timer);
     }
   }
 
   return await Promise.race([
-    fetchImpl(url, options || {}),
+    request(options || {}),
     new Promise((_, reject) => {
       setTimeout(() => reject(new Error(`timeout after ${ms}ms`)), ms);
     }),
@@ -1208,9 +1213,12 @@ function createPluginRuntime(pluginSource, options, logger, challengeAdapter) {
       if (options.pluginHTTPDispatcher) {
         fetchOptions.dispatcher = options.pluginHTTPDispatcher;
       }
-      const response = await fetchWithTimeout(url, fetchOptions, requestTimeoutMs);
+      // JSHttp completes only after the response body is available.
+      const { response, body } = await fetchWithTimeout(url, fetchOptions, requestTimeoutMs, async (res) => ({
+        response: res,
+        body: method === "HEAD" ? "" : await res.text(),
+      }));
       const responseHeaders = headersToObject(response.headers);
-      let body = method === "HEAD" ? "" : await response.text();
       let status = response.status;
       let finalURL = response.url;
       const setCookies = extractSetCookies(response.headers);

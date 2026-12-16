@@ -76,6 +76,7 @@ HTTP session／managed adapter 執行，不再猜測未簽名的首頁或搜尋 
 
 列表、搜尋、分集及播放器 invocation 內的 HTTP 請求採用該階段宣告的 `timeout` 秒數，
 與 App 的 `JSHttp` 使用相同的宣告秒數，亦傳入 managed challenge adapter。
+一般插件的 HTTP 計時涵蓋回應本文讀取，收到標頭或部分內容後仍會計時。
 此值不加入 JS callback 等待時間的寬限，也不取全域上限的較大值；較短宣告仍會逾時失敗。
 未宣告有效 `timeout` 的階段、bootstrap 與來源檔下載維持 `--request-timeout-ms`（預設 25000）。
 每次 invocation 結束或失敗後恢復預設，媒體 probe、strict-probe 與 managed challenge gate

@@ -30,7 +30,9 @@ async function runFixture(t, scenarios, requestTimeoutMs) {
       response.end("session and headers required");
       return;
     }
-    const delay = scenarios.find((scenario) => scenario.name === name)?.delays[operation] || 0;
+    const scenario = scenarios.find((item) => item.name === name);
+    if (scenario?.slowBody === operation) response.write("partial");
+    const delay = scenario?.delays[operation] || 0;
     const timer = setTimeout(() => response.end("operation-ready"), delay);
     response.once("close", () => clearTimeout(timer));
   });
@@ -144,6 +146,18 @@ test("a shorter declared HTTP timeout still fails instead of inheriting a longer
   assert.match(failure.error, /request rejected:.*aborted/i);
   assert.equal(failure.httpDiagnostics[0].status, 0);
   assert.deepEqual(result.requests.map((request) => request.url), ["/short/ready", "/short/list"]);
+});
+
+test("HTTP timeout covers the response body even after headers and partial data arrive", async (t) => {
+  const result = await runFixture(t, [{
+    name: "body", timeouts: { list: 1 }, slowBody: "list", delays: { list: 1600 },
+  }], 3000);
+  assert.equal(result.code, 1, result.log);
+  const failure = result.report.plugins[0].cases.find((item) => item.stage === "list");
+  assert.equal(failure.ok, false);
+  assert.match(failure.error, /request rejected:.*abort/i);
+  assert.equal(failure.httpDiagnostics[0].status, 0);
+  assert.deepEqual(result.requests.map((request) => request.url), ["/body/ready", "/body/list"]);
 });
 
 test("the managed adapter receives the declared operation timeout and restores the default after failure", async (t) => {
