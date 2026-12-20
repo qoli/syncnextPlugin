@@ -18,7 +18,8 @@ async function waitForStream(host, id, headers) {
     const state = await $http.fetch({ url: `${host}/api/stream-state.php?id=${id}`, method: "GET", headers });
     if (state.statusCode !== 200) return `HD.Rip 串流狀態服務回覆 HTTP ${state.statusCode}。`;
     const { s, segs } = JSON.parse(state.body);
-    if (s === "live" && segs >= 4) return;
+    // Some live responses omit the counter. The playlist must still contain media.
+    if (s === "live" && (segs === undefined || segs >= 4)) return;
     if (s !== "starting" && s !== "live") return "HD.Rip 此頻道目前無法提供直播。";
     await new Promise(resolve => setTimeout(resolve, 2500));
   }

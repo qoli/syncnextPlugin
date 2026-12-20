@@ -79,7 +79,7 @@ test("six independent live entries partition the catalog and retain the flat pay
 });
 
 const json = value => ({ statusCode: 200, body: JSON.stringify(value) });
-const rthk = { name: "RTHK31", id: 957, ok: 1 };
+const rthk = { name: "RHK 31", id: 957, ok: 1 };
 const catalog = json({ channels: [rthk] });
 const session = { statusCode: 200, headers: { "set-cookie": "hdrip_s=fixture; Secure" } };
 const url = `${config.host}/stream/rthk/playlist.m3u8?e=1&s=fixture`;
@@ -114,23 +114,43 @@ test("saved selections follow renumbering and wait for segments before reading H
   }
 });
 
+test("current default names resolve a live state without a segment counter", async () => {
+  const names = {
+    plugin_hdrip: "RHK 31",
+    plugin_hdrip_news: "FRANCE 24",
+    plugin_hdrip_sports: "緯來體育台",
+    plugin_hdrip_movies: "HBO HD",
+    plugin_hdrip_lifestyle: "中天娛樂台",
+    plugin_hdrip_learning: "探索頻道ASIA"
+  };
+  for (const [plugin, name] of Object.entries(names)) {
+    const { select, requests } = fixture([
+      json({ channels: [{ name, id: 2110, ok: 1 }] }), session,
+      json({ name, url }), starting, json({ s: "live" }), playlist
+    ], plugin);
+    assert.equal((await select(plugins[plugin][0])).playback.url, url);
+    assert.equal(requests.at(-1).url, url);
+  }
+});
+
 test("missing, ambiguous or offline channels and invalid streams fail explicitly", async () => {
   const scenarios = [
     ["unknown", [], /未收錄/],
     ["181", [], /未收錄/],
     ["114", [{ statusCode: 503 }], /HTTP 503/],
-    ["114", [json({ channels: [{ ...rthk, name: "RTHK32" }] })], /下架/],
+    ["114", [json({ channels: [{ ...rthk, name: "RHK 32" }] })], /下架/],
     ["114", [json({ channels: [rthk, { ...rthk, id: 999 }] })], /重複/],
     ["114", [json({ channels: [rthk], offline_ids: [957] })], /離線/],
     ["114", [catalog, { statusCode: 403 }], /HTTP 403/],
     ["114", [catalog, { statusCode: 200 }], /未建立/],
     ["114", [catalog, session, { statusCode: 429 }], /HTTP 429/],
-    ["114", [catalog, session, json({ name: "RTHK32", url })], /有效的直播播放網址/],
+    ["114", [catalog, session, json({ name: "RHK 32", url })], /有效的直播播放網址/],
     ["114", [catalog, session, json({ name: rthk.name, url: "https://example.test/stream/rthk/playlist.m3u8?e=1" })], /有效的直播播放網址/],
     ["114", [catalog, session, playback, json({ s: "dead" })], /無法提供直播/],
     ["114", [catalog, session, playback, json({ s: "unsupported" })], /無法提供直播/],
     ["114", [catalog, session, playback, { statusCode: 503 }], /HTTP 503/],
     ["114", [catalog, session, playback, ...Array(10).fill(starting)], /逾時/],
+    ["114", [catalog, session, playback, json({ s: "live" }), { statusCode: 503 }], /清單目前無法讀取/],
     ["114", [catalog, session, playback, live, { statusCode: 200, body: "#EXTM3U\n" }], /清單目前無法讀取/]
   ];
   for (const [id, responses, reason] of scenarios) {
